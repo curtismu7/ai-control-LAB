@@ -7,10 +7,9 @@ import { installNetguard } from './netguard.js';
 const require = createRequire(import.meta.url);
 const SITE_PROMPTS = require('../../web/src/site.js').PROMPTS;
 const SITE = { story: { header: 'AI Control: one PingAir day', lead: 'One personal assistant. Thirteen clear boundaries across one travel day.' } };
-const storyDocument = () => toApi(buildAutoStory({ site: SITE, prompts: SITE_PROMPTS, runs: SITE_PROMPTS.map((prompt) => mockChapter(prompt.id).hops) }));
 import { defaultAllowedHosts, hostGuard, writeGuard } from './guards.js';
 import { REAL_SETTING_NAMES, CHAPTERS, DEFINITIONS, chapterMetadata, matchPrompt, mockChapter, realChapter } from './chapters/index.js';
-import { buildAutoStory, toApi } from './story/autoScript.js';
+import { storyRoute } from './storyRoute.js';
 
 export const PORT = 7854;
 export const VERSION = '0.1.0';
@@ -31,7 +30,7 @@ export function createApp({ env = process.env, fetchImpl = globalThis.fetch } = 
   app.get('/api/health', (_req, res) => res.json({ schema: 'demo-health/1', id: 'ai-control-lab', name: 'AI Control features: one PingAir day', version: VERSION, state: 'ready', connectivity: 'offline', checkedAt: new Date().toISOString() }));
   app.get('/api/info', (req, res) => { const w = workspace(req); const realByChapter = chapterMetadata(env); const realMissing = [...new Set(realByChapter.filter((chapter) => !chapter.realAvailable).flatMap((chapter) => chapter.realMissing))]; res.json({ source: w.source, realAvailable: realByChapter.every((chapter) => chapter.realAvailable), realMissing, realHelp: 'Real is owner-only: configure every chapter in this lab’s own .env (names in .env.example).', realByChapter, version: VERSION }); });
   app.get('/api/chapters', (_req, res) => res.json({ chapters: CHAPTERS.map(({ id, title, prompt, sourceLab, goDeeper }) => ({ id, title, prompt: prompt.text, sourceLab, goDeeper })) }));
-  app.get('/api/story', (_req, res) => res.json(storyDocument()));
+  app.get('/api/story', (_req, res) => res.json(storyRoute({ site: SITE, prompts: SITE_PROMPTS, runs: SITE_PROMPTS.map((prompt) => mockChapter(prompt.id).hops) })));
   app.post('/api/mode', (req, res) => {
     const w = workspace(req); const source = req.body?.source;
     if (!['mock', 'real'].includes(source) || Object.keys(req.body ?? {}).length !== 1) return res.status(400).json({ error: 'bad_mode', message: 'Send exactly { source: "mock" | "real" }.' });

@@ -1,6 +1,6 @@
 # ai-control-LAB
 
-Local Docker standalone: AI Control features in one PingAir personal travel-assistant conversation. Thirteen named chapters, Mock-first and offline by default, with Sequence, Movie reel, Topology, Tokens and Flow views of the same synthetic run.
+Layout forked from recognize-LAB. Local Docker standalone: AI Control features in one PingAir personal travel-assistant conversation. Thirteen named chapters, Mock-first and offline by default, with Sequence, Movie reel, Topology, Tokens and Flow views of the same synthetic run.
 
 **Status:** local build, not owner-verified in Real. `docs/ui-mock.html` is reference material, not the application.
 
