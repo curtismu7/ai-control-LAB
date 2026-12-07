@@ -1,0 +1,10 @@
+{
+  "name": "ai-control-lab",
+  "private": true,
+  "type": "module",
+  "description": "Vendor-only Auto Story source kit for the unpublished AI Control lab scaffold. No application is wired yet.",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "engines": { "node": ">=26" }
+}
