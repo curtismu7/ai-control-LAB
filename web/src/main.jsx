@@ -1,0 +1,12 @@
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import App from './App.jsx';
+import '../standalone-ui.css';
+import './th-bridge/th-bridge.css';
+import './top-menu/top-menu.css';
+import './agent-run/agent-run.css';
+import './evidence/evidence.css';
+import './components/JsonPane.css';
+import './story/story.css';
+import './app.css';
+createRoot(document.getElementById('root')).render(<App />);

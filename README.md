@@ -1,31 +1,30 @@
-# AI Control review mock
+# ai-control-LAB
 
-Local, interactive HTML prototype of the 13-chapter PingAir agent demo. **Not the completed lab.** All runs are simulated. No live tenant, model, MCP or source-lab calls. No Docker/proxy/shelf/release/backend/Real implementation in this pass.
+Local Docker standalone: AI Control features in one PingAir personal travel-assistant conversation. Thirteen named chapters, Mock-first and offline by default, with Sequence, Movie reel, Topology, Tokens and Flow views of the same synthetic run.
 
-## Preview
+**Status:** local build, not owner-verified in Real. `docs/ui-mock.html` is reference material, not the application.
 
-Requires Python 3:
+## Run
 
+Requires Node 26+ and npm. No `.env` is needed for Mock.
+
+```sh
+npm ci
+npm run build
+npm start
 ```
-python3 -m http.server 7854 --bind 127.0.0.1 --directory docs
+
+Open `http://127.0.0.1:7854` for local engineering checks. Once owner-registered, colleagues use `https://local.ping-devops.com:8443/ai-control/` through the lab-proxy.
+
+```sh
+npm run dev     # web dev server; run the API separately on port 7855
+npm test
+npm run build
+npm run doctor
 ```
 
-Open http://127.0.0.1:7854/. The port is provisional because 7853 was already owned by another session's lab server. Use the hostname path only after the completed lab has an explicitly approved lab-proxy route; this pass does not create one.
+## Real safety
 
-Select **Mock · simulated** in the opening mode dialog. Pick C1–C13, choose Send, then inspect Sequence (default), Movie reel, Topology, Tokens or Flow. C1 has full/limited/blocked door controls. C6 toggles AI Guard. C7 edits one detector's action.
+Real never falls back to Mock. Each chapter reads only its named settings, uses a short timeout, redacts tokens and secrets, and returns a live refusal without another attempt. C5, C12 and C13 record missing owner operations. This build tests all Real branches against local HTTP stubs only. Live verification is owner-only and must include `gw-policy-check.sh` for `lab-aicontrol-full`, `lab-aicontrol-limited`, `lab-aicontrol-blocked` and `lab-pftoken-full`.
 
-## Story
-
-Choose **Story**, then use Next to start. The prompt is sent by the viewer, not silently faked. Back/Next remain manual. **Play for me** pauses on manual interaction, including typing. An existing run is preserved when Story opens; a fresh chapter waits for the viewer to Send. Returning to Demo retains that run. Start over clears it. Story is a local prototype; the completed lab will use the shared Auto Story kit.
-
-## Console resources
-
-Each row's **Open console** opens the known shared console entry plus that chapter's policy context. These are not asserted as exact console deep links. **Go deeper** opens the existing feature lab using a lab-proxy hostname, not loopback. The actual URLs are not health-checked and are never prerequisites for Mock or Story.
-
-Screenshots are intended as locally managed redacted captures, not generated mock screens. The image manifest is ignored by git. With no capture, the UI explicitly says so and describes what to import. See `docs/screenshots/README.md` and `docs/console-links.example.json`.
-
-## Scope and checks
-
-`docs/specs/2026-12-07-review-mock.md` defines this pass. The chapter matrix is `AI-DEMO-Standalone/docs/specs/2026-12-07-ai-control-lab.md`. `docs/shared-ui.css` is the copied canonical palette from AI-DEMO-Standalone on 2026-12-07; the final implementation must vendor the complete required shared components, not just this stylesheet.
-
-No new dependencies or credentials were created. Tests and screenshots remain outside this git repository. Chromium checks are documented after the browser run, not presumed.
+See `docs/VENDORED-SOURCES.md` for exact kit provenance. `shared/recordings` and B7 are not included.
