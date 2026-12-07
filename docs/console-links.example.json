@@ -1,7 +1,7 @@
 {
   "c1": {
     "screenshot": "console-assets/c1-doors.png",
-    "url": "https://local.procyon.ai:8643/ui/",
+    "url": "https://console.example",
     "reviewed": false
   },
   "c2": {

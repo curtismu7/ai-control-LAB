@@ -143,7 +143,9 @@ test('a later C1 transport failure retains the earlier refused gateway exchange 
 });
 
 test('credential-shaped upstream fields are redacted by name in every evidence view', () => {
-  const scrubbed = scrubEvidence({ accessKey: 'hostile-one', 'X-Agent-Access-Key': 'hostile-two', nested: { accessKey: 'hostile-three' } });
+  const scrubbed = scrubEvidence({ accessKey: 'hostile-one', 'X-Agent-Access-Key': 'hostile-two', clientSecretValue: 'hostile-three', 'x-private-key': 'hostile-four', client_assertion: 'hostile-five', nested: [{ api_key_suffix: 'hostile-six', Virtual_Key_Value: 'hostile-seven' }], access_token: 'hostile-eight', harmless: 'keep-token-example' });
+  assert.ok(!JSON.stringify(scrubbed).includes('hostile-'));
+  assert.equal(scrubbed.harmless, 'keep-token-example');
   assert.ok(!JSON.stringify(scrubbed).includes('hostile-'));
   const result = { ...mockChapter('c1', { door: 'full' }), id: 'all-exchanges' };
   assert.equal(gatewayTrace(result).length, 2);

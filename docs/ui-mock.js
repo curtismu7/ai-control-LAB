@@ -38,12 +38,12 @@
     ];
     return {
       id:num, title:s[0], lane:s[1], prompt:s[2], source:s[3], consoleLabel:s[4],
-      sourceUrl:`${proxy}/${s[3]}/`, consoleUrl:'https://local.procyon.ai:8643/ui/',
+      sourceUrl:`${proxy}/${s[3]}/`, consoleUrl:'https://console.example',
       screenshot:`console-assets/c${n}-${screenshotNames[i]}.png`,
       gates:(i === 0 && n === 2 ? flows[0] : flows[n-2]).map((g,j)=>({title:g[0],meta:g[1],index:j,poster:j%2?'agent':'key'}))
     };
   });
-  chapters.unshift({id:'c1',title:'MCP: allow all, allow some, block',lane:'mcp',prompt:'List the booking tools and try book-trip against the full, limited and blocked doors. Show which writes are permitted.',source:'privilege-gateway-client',consoleLabel:'Applications · MCP doors',sourceUrl:`${proxy}/privilege-gateway-client/`,consoleUrl:'https://local.procyon.ai:8643/ui/',screenshot:'console-assets/c1-doors.png',gates:[
+  chapters.unshift({id:'c1',title:'MCP: allow all, allow some, block',lane:'mcp',prompt:'List the booking tools and try book-trip against the full, limited and blocked doors. Show which writes are permitted.',source:'privilege-gateway-client',consoleLabel:'Applications · MCP doors',sourceUrl:`${proxy}/privilege-gateway-client/`,consoleUrl:'https://console.example',screenshot:'console-assets/c1-doors.png',gates:[
     {title:'Verify the agent key',meta:'AI Control · active agent key'},
     {title:'Discover the full door',meta:'lab-aicontrol-full · all tools'},
     {title:'Book through the full door',meta:'book-trip · permitted'},

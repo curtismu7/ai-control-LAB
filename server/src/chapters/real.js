@@ -29,7 +29,7 @@ export function missingSettings(id, env = {}, settings = {}) {
 export function scrubEvidence(value, secrets = [], depth = 0) {
   if (depth > 8) return '[bounded]';
   if (Array.isArray(value)) return value.slice(0, 100).map((v) => scrubEvidence(v, secrets, depth + 1));
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).slice(0, 100).filter(([key]) => !/^(?:access_token|refresh_token|client_secret|clientSecret|VirtualKey|RealKey|authorization|cookie|password|api[-_]?key|accessKey|x-agent-access-key|x-api-secret|x-api-key)$/i.test(key)).map(([key, v]) => [key, scrubEvidence(v, secrets, depth + 1)]));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).slice(0, 100).filter(([key]) => !/^(?:access_token|refresh_token|authorization|cookie)$|secret|password|private[-_]?key|client_assertion|api[-_]?key|access[-_]?key|virtual[-_]?key/i.test(key)).map(([key, v]) => [key, scrubEvidence(v, secrets, depth + 1)]));
   if (typeof value !== 'string') return value;
   let text = [...new Set(secrets.filter(Boolean))].sort((a, b) => b.length - a.length).reduce((v, secret) => v.replaceAll(secret, '[credential removed]'), value);
   text = text.replace(/\b\d{12}\b/g, '[AWS account removed]');
