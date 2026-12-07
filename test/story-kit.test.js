@@ -14,7 +14,7 @@ const { checkPin } = await import('../scripts/story-checkPin.mjs');
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const meta = process.env.AI_CONTROL_SOURCE_REPO || path.resolve(root, '../../AI-DEMO-Standalone');
-const source = '7fe957cb1799d3d7820b40aebede2123ba62fba9';
+const source = 'd493125022b827673e9996a5c4218599873d6319';
 const gitMeta = (args, options = {}) => {
   if (!meta) throw new Error('Set AI_CONTROL_SOURCE_REPO to a readable AI-DEMO-Standalone clone for canonical source verification.');
   return execFileSync('git', ['-C', meta, ...args], options);

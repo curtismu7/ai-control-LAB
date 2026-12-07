@@ -1,0 +1,11 @@
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import ConsumerViews from './agent-run/ConsumerViews.jsx';
+import AgentColumn from './agent-run/AgentColumn.jsx';
+import './th-bridge/th-bridge.css';
+import './top-menu/top-menu.css';
+import './agent-run/agent-run.css';
+import './app.css';
+const longName = 'Alexandrina Catherine Montgomery-Worthington-Smythe Alexandrina Catherine Montgomery-Worthington-Smythe';
+const props = { labId: 'aic-long-fixture', site: { hero: { title: 'Long-name browser fixture', blurb: 'Canonical ConsumerViews only; no extra cells or overrides.' }, nav: [], cards: [], fine: 'Mock local fixture only.' }, user: longName, prompts: [{ id: '1', text: 'Prompt one' }, { id: '2', text: 'Prompt two' }, { id: '3', text: 'Prompt three' }], onAsk: () => {}, agent: <AgentColumn agent={{ initials: 'PA', name: 'Personal agent', actingFor: longName }} turns={[]} now="" prompts={[]} live={{}} panel={<p>Fixture</p>} composer={{}} />, shellBar: { brand: { mark: 'PA', name: 'Long-name fixture', href: '#' }, mode: { value: 'mock', realAvailable: false }, theme: { value: 'dark', onChange: () => {} } }, layoutProps: { evidence: <p>Fixture</p> } };
+createRoot(document.getElementById('root')).render(<ConsumerViews {...props} />);

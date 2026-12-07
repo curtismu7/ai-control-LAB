@@ -1,0 +1,34 @@
+name: ai-control-lab
+
+services:
+  ai-control-lab:
+    build: .
+    image: ai-control-lab:local
+    container_name: ai-control-lab-local
+    ports:
+      - "127.0.0.1:${HOST_PORT:-7854}:7854"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      # Optional, local-only Story cast names; never build a private config into the image.
+      - type: bind
+        source: ${CUSTOMER_CONFIG:-/dev/null}
+        target: /app/customer.config.json
+        read_only: true
+        bind:
+          create_host_path: false
+    environment:
+      - PORT=7854
+      - PUBLISHED_PORT=${HOST_PORT:-7854}
+      - BIND_ALL=1
+      - LAB_ALLOWED_HOSTS=ai-control-lab,ai-control.local.ping-devops.com,local.ping-devops.com
+      - SHELF_URL=${SHELF_URL:-https://local.ping-devops.com:8443/demo-shelf}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped

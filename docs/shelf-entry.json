@@ -1,0 +1,13 @@
+{
+  "id": "ai-control-lab",
+  "name": "AI Control features: one PingAir day",
+  "kind": "Demo",
+  "description": "One consumer-first PingAir assistant demonstrates thirteen tool, identity, policy, content and model controls. Mock is offline; owner-configured Real uses named upstreams and never falls back silently.",
+  "url": "http://localhost:7854",
+  "healthPath": "/api/health",
+  "composeFile": "ai-control-LAB/docker-compose.yml",
+  "pingProducts": [],
+  "notes": "DRAFT ONLY: not registered and not a published repository. Docker publishes 127.0.0.1:7854 only. Provisional proxy route: https://local.ping-devops.com:8443/ai-control/. Real is owner-only; see README for setting names and blocked live checks.",
+  "tags": ["pingone-privilege", "ai-agent-security", "simulated", "real"],
+  "where": "draft"
+}

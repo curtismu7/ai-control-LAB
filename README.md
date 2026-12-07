@@ -1,5 +1,7 @@
 # ai-control-LAB
 
+**Tier: Demo**
+
 Layout forked from recognize-LAB. Local Docker standalone: AI Control features in one PingAir personal travel-assistant conversation. Thirteen named chapters, Mock-first and offline by default, with Sequence, Movie reel, Topology, Tokens and Flow views of the same synthetic run.
 
 **Status:** local build, not owner-verified in Real. `docs/ui-mock.html` is reference material, not the application.
@@ -23,8 +25,45 @@ npm run build
 npm run doctor
 ```
 
+## Docker
+
+```sh
+docker compose up --build
+curl http://127.0.0.1:7854/api/health
+npm run doctor -- http://127.0.0.1:7854
+npm run reset -- http://127.0.0.1:7854
+```
+
+The image runs as the non-root `node` user. Compose makes the filesystem read-only, publishes `127.0.0.1:7854` only and drops Linux capabilities. To customize Story cast names in Docker, copy `customer.config.example.json` to `customer.config.json` beside the compose file and start with `CUSTOMER_CONFIG=./customer.config.json docker compose up --build`; Compose mounts that local file read-only. Without `CUSTOMER_CONFIG`, Compose mounts `/dev/null` and the optional reader safely uses its fictional defaults. The private config is never copied into the image. The container has a health check and no `.env` means Mock. `docker compose down` stops this lab only. No proxy route or Shelf registration is included; `docs/shelf-entry.json` is an unregistered draft.
+
+## Interface and presentation
+
+The consumer Site has a corner personal agent, an expanded agent page and Show details. All use the same run. Evidence includes Sequence (default), Movie reel, Topology, Tokens and Flow; Run record is off until selected. C1 compares doors, C6 has the guard warning and C7 has Mock detector controls. The Reset button and `npm run reset` clear the displayed run; Presenter and Talk track controls are in the top menu.
+
+Story is generated from the lab's data and works only after `/api/info` confirms Mock. Play, Pause, Resume and manual takeover are supported; Story never replays a saved Real run. Optional `customer.config.json`, copied from `customer.config.example.json`, supplies only the allowed `{{cast.*}}` story names. The talk track is `docs/talk-track.md`; the Learning Hub pack is `content-pack.json` (`npm run content-pack` validates it).
+
+## Chapters and Real objects
+
+| Chapter | Source lab | Real object or observation |
+|---|---|---|
+| C1 MCP doors | privilege-gateway-client | `lab-aicontrol-full`, `lab-aicontrol-limited`, `lab-aicontrol-blocked` |
+| C2 Cedar | cedar-in-privilege | Existing `lab-pftoken-full` and its Active health-tool block gate |
+| C3 A2A with AWS | privilege-a2a-anthropic-demo | Existing named `aws-agent-*` door in the owner's source Real config |
+| C4 Federated identity | workload-identity | `lab-aicontrol-federated-key`; owner-mapped door and issuer/JWKS/audience registration |
+| C5 Intent | intent-console-lab | An enforced out-of-intent policy and named key/door; inventory alone is not enforcement |
+| C6 AI Guard | ai-guard-demo | `lab-meridian-llm-guarded-key` / `lab-meridian-llm-key` and non-secret configuration observation |
+| C7 Content Protection | data-protection | Non-secret AI Guard settings on `lab-meridian-llm-guarded-key` |
+| C8 LLM protection | privilege-model-armor | `lab-model-armor-llm-key` |
+| C9 Model access limits | privilege-rate-limit | `lab-meridian-llm-limited-key` |
+| C10 Semantic cache | privilege-semantic-cache | `lab-semantic-cache-llm-key` |
+| C11 Sidecar | ai-guard-sidecar | `lab-polaris-llm-key`; localhost bridge/9193 evidence remains UNVERIFIED |
+| C12 Self-hosted | agent-privilege-guide | Owner-defined read-only gateway inventory and locality evidence |
+| C13 Personal Agents | personal-agents | Owner-defined read-only discovered-agent inventory |
+
+The exact setting names are in `.env.example`. The consumer UI sends only the chapter's own settings (`door` for C1, `ai_guard` for C6, `account_number_action` for C7, otherwise `{}`). Owner-created `lab-aicontrol-key`, `lab-aicontrol-full-permit`, `lab-aicontrol-limited-permit` and `lab-aicontrol-key-grant` dependencies are not verified by this build.
+
 ## Real safety
 
 Real never falls back to Mock. Each chapter reads only its named settings, uses a short timeout, redacts tokens and secrets, and returns a live refusal without another attempt. C5, C12 and C13 record missing owner operations. This build tests all Real branches against local HTTP stubs only. Live verification is owner-only and must include `gw-policy-check.sh` for `lab-aicontrol-full`, `lab-aicontrol-limited`, `lab-aicontrol-blocked` and `lab-pftoken-full`.
 
-See `docs/VENDORED-SOURCES.md` for exact kit provenance. `shared/recordings` and B7 are not included.
+See `docs/VENDORED-SOURCES.md` for exact kit provenance and `docs/STEP-3-REAL.md` for the 37 stubbed Real tests and the 13 branch-removal proofs. `shared/recordings` and B7 are PARKED and not included. The local build is not done: the owner must run the thirteen live checks, verify gateway policies and either resolve or waive the named C4, C5, C6-off, C11, C12 and C13 dependencies.

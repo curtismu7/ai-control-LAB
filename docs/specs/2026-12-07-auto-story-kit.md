@@ -6,7 +6,7 @@
 Supply the completed AI Control lab with the canonical Auto Story and required Agent/Evidence kit from one merged AI-DEMO-Standalone commit, without editing shared code or enabling recording.
 
 ## Acceptance criteria
-1. Vendor `shared/story`'s exact documented web/server files, its required `shared/agent-run`, sibling UI dependencies, and the shared palette from AI-DEMO-Standalone `main` at or after `14737dfe`, including the merged #1098 and #1101 follow-ups. Record source commit `7fe957cb1799d3d7820b40aebede2123ba62fba9` in `docs/VENDORED-SOURCES.md`; keep canonical pin bytes unchanged.
+1. Vendor `shared/story`'s exact documented web/server files, its required `shared/agent-run`, sibling UI dependencies, and the shared palette from AI-DEMO-Standalone `main` at or after `14737dfe`, including the merged #1098 and #1101 follow-ups. Record source commit `d493125022b827673e9996a5c4218599873d6319` in `docs/VENDORED-SOURCES.md`; keep canonical pin bytes unchanged.
 2. The Story pin covers the exact documented web/server files. Its byte-identical checker rejects missing, modified, extra, and path-escaping files. A test validates every source hash and source equality.
 3. Prompt selection and Real-hold fixtures prove the intended shared behavior: no network or live credentials. No `shared/recordings` files are copied.
 4. `node --test test/*.test.js` passes. A source mutation makes the integrity test fail and restoring it makes the test pass.

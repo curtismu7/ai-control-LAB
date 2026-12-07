@@ -9,6 +9,9 @@ import { governanceOf } from './agent-run/governance.js';
 import ModeModal from './mode-modal/ModeModal.jsx';
 import { applyFontSize } from './top-menu/TopMenu.jsx';
 import JsonPane from './components/JsonPane.jsx';
+import RunEvidence from './RunEvidence.jsx';
+import { readView } from './story/StoryToggle.jsx';
+import { labPrefKey, readPref } from './evidence/lanes.js';
 import SITE, { PROMPTS } from './site.js';
 
 const LAB_ID = 'ai-control';
@@ -36,7 +39,7 @@ function Agent({ prompts, ask, panel, ...props }) {
   return <AgentColumn {...props} panel={panel} chips={view?.consumer ? null : { label: 'What to type · one PingAir day', tryNext: false, items: prompts.map((p) => ({ id: p.id, text: p.verbatim, title: `${p.id.toUpperCase()} ${p.title}`, onPick: () => ask(p.verbatim, p) })) }} />;
 }
 
-function ChapterSettings({ chapter, source, settings, onChange, onRerun, busy = false }) {
+function ChapterSettings({ chapter, source, settings, onChange, onRerun, busy = false, guardOff = false }) {
   const [open, setOpen] = useState(false);
   const close = useRef(null);
   useEffect(() => { if (open && window.matchMedia('(max-width: 600px)').matches) close.current?.focus(); }, [open]);
@@ -45,6 +48,7 @@ function ChapterSettings({ chapter, source, settings, onChange, onRerun, busy = 
   if (!c6 && !c7 && !c1) return null;
   const realReadOnly = source === 'real' && (c6 || c7);
   return <section className="aic-settings" aria-label="Chapter controls">
+    {c6 && guardOff && <p className="notice aic-guard-warning" data-tone="warn" role="status" data-testid="c6-guard-warning"><span className="notice__body"><strong>AI Guard prompt inspection · off.</strong> When disabled, requests pass through uninspected. Not recommended.</span></p>}
     <button type="button" className="aic-settings__toggle" aria-expanded={open} aria-controls="chapter-controls" data-testid="chapter-settings" onClick={() => setOpen((v) => !v)}>Chapter controls</button>
     {open && <div className="aic-settings__pop" id="chapter-controls">
       <button ref={close} type="button" className="aic-settings__close" aria-label="Close chapter controls" onClick={() => setOpen(false)}>×</button>
@@ -61,6 +65,8 @@ function ChapterSettings({ chapter, source, settings, onChange, onRerun, busy = 
 export default function App() {
   const [info, setInfo] = useState(null);
   const [modeError, setModeError] = useState('');
+  const [storyOn, setStoryOn] = useState(() => readView(LAB_ID) === 'story');
+  useEffect(() => { const update = (event) => setStoryOn(event.detail?.on === true); window.addEventListener('story:view', update); return () => window.removeEventListener('story:view', update); }, []);
   const [turns, setTurns] = useState([]);
   const [runs, setRuns] = useState({});
   const [turnRuns, setTurnRuns] = useState({});
@@ -76,13 +82,14 @@ export default function App() {
   const settingsRef = useRef(settings); settingsRef.current = settings;
   const mode = info?.source || null;
   const modeKnown = info !== null;
+  const [runRecordOn, setRunRecordOn] = useState(() => readPref(labPrefKey('cal.ev.record', LAB_ID), (value) => ['on', 'off'].includes(value), 'off') === 'on');
   const chapterInfo = info?.realByChapter?.find((c) => c.id === currentChapter);
   const activeRun = activeRunId ? runs[activeRunId] : null;
   const chapter = activeRun ? info?.realByChapter?.find((c) => c.id === activeRun.chapter) : chapterInfo;
 
   useEffect(() => {
     let live = true;
-    request('/api/info').then((data) => {
+    request(`/api/info?door=${encodeURIComponent(settingsFor('c1', settingsRef.current).door)}`).then((data) => {
       if (!live) return;
       setInfo(data);
       if (data.source !== 'mock') {
@@ -92,7 +99,8 @@ export default function App() {
       }
     }).catch((error) => { if (live) setModeError(`The lab mode is unavailable. ${error.message}`); });
     return () => { live = false; };
-  }, []);
+  }, [settings.door]);
+  const refreshInfo = async () => request(`/api/info?door=${encodeURIComponent(settingsFor('c1', settingsRef.current).door)}`);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     try { localStorage.setItem('ai-control.theme', theme); } catch { /* session-only */ }
@@ -121,7 +129,8 @@ export default function App() {
       setRuns((old) => ({ ...old, [result.id]: { ...result, fresh: true } }));
       setTurnRuns((old) => ({ ...old, [turnId]: result.id }));
       setActiveRunId(result.id);
-      setTurns((old) => old.map((t) => t.id === turnId ? { ...t, working: false, status: 'done', text: result.text, outcome: result.decision?.outcome, governance: governanceOf(result.hops), steps: result.hops } : t));
+      if (result.runWarning) setModeError(`The run is incomplete. ${result.runWarning} Earlier refusals remain visible in Evidence.`);
+      setTurns((old) => old.map((t) => t.id === turnId ? { ...t, working: false, status: result.runWarning ? 'error' : 'done', text: result.runWarning ? `The chapter is incomplete: ${result.runWarning} Open Evidence to inspect the preserved earlier exchanges.` : result.text, outcome: result.decision?.outcome, governance: governanceOf(result.hops), steps: result.hops } : t));
     } catch (error) {
       if (generation.current !== localGeneration) return;
       setTurns((old) => old.map((t) => t.id === turnId ? { ...t, working: false, status: 'error', text: `The chapter could not run: ${error.message}` } : t));
@@ -156,22 +165,23 @@ export default function App() {
     generation.current += 1;
     setInfo(null); setBusy(false); setTurns([]); setRuns({}); setTurnRuns({}); setActiveRunId(null); setSelected(null);
     if (next !== 'mock') { try { localStorage.setItem(`${LAB_ID}.story.view`, 'demo'); } catch { /* retain no Real Story preference */ } }
-    try { await post('/api/mode', { source: next }); setInfo(await request('/api/info')); }
+    try { await post(`/api/mode?door=${encodeURIComponent(settingsFor('c1', settingsRef.current).door)}`, { source: next }); setInfo(await request(`/api/info?door=${encodeURIComponent(settingsFor('c1', settingsRef.current).door)}`)); }
     catch (error) { setInfo(previous); setModeError(error.message); }
   };
   const realHint = info?.realAvailable ? 'Real calls only the selected chapter’s configured upstream. Missing or blocked chapters return evidence, not a simulated success.' : `Real is not configured. Mock keeps working. Missing settings: ${(info?.realMissing || []).join(', ')}`;
+  // Run record preference and the pinned toggle stay in lock-step through native click and keyboard activation.
   const prompts = PROMPTS.map((p) => ({ ...p, verbatim: p.text }));
-  const evidence = <EvidenceColumn hops={activeRun?.hops || []} shown={live.shown} selected={selected} onSelect={(n) => setSelected(n)} onCloseDetail={() => setSelected(null)} decision={busy ? null : activeRun?.decision} started={Boolean(activeRun)} working={working} JsonView={JsonPane} runKey={activeRunId || ''} onReplay={live.replay} onSkip={live.skip} saveTurns={turns.filter((t) => turnRuns[t.id] === activeRunId)} stale={!busy && turns.length > 0 && !activeRun ? 'empty' : false}
-    lead={<div className="aic-evidence-lead">{activeRun && <p><strong>{activeRun.title}</strong> · {activeRun.control}</p>}{activeRun?.goDeeper && <a href={activeRun.goDeeper} target="_blank" rel="noreferrer">Go deeper: {chapter?.sourceLab || 'source lab'} ↗</a>}</div>} />;
+  const evidence = <div onClickCapture={(event) => { const button = event.target.closest('[data-testid="toggle-run-record"]'); if (button) setRunRecordOn(button.getAttribute('aria-pressed') !== 'true'); }}><EvidenceColumn labId={LAB_ID} hops={activeRun?.hops || []} shown={live.shown} selected={selected} onSelect={(n) => setSelected(n)} onCloseDetail={() => setSelected(null)} decision={busy ? null : activeRun?.decision} started={Boolean(activeRun)} working={working} JsonView={JsonPane} runKey={activeRunId || ''} onReplay={live.replay} onSkip={live.skip} saveTurns={turns.filter((t) => turnRuns[t.id] === activeRunId)} stale={!busy && turns.length > 0 && !activeRun ? 'empty' : false}
+    lead={<div className="aic-evidence-lead">{activeRun && <p><strong>{activeRun.title}</strong> · {activeRun.control}</p>}{activeRun?.goDeeper && <a href={activeRun.goDeeper} target="_blank" rel="noreferrer">Go deeper: {chapter?.sourceLab || 'source lab'} ↗</a>}</div>}><RunEvidence run={activeRun} source={mode} enabled={runRecordOn} runRecordOn={runRecordOn} /></EvidenceColumn></div>;
   const agent = <Agent prompts={prompts} ask={ask} agent={{ initials: 'PA', name: 'Personal agent', actingFor: 'Alex Morgan' }} status={busy ? 'running' : activeRun?.decision?.outcome === 'DENY' ? 'refused' : 'ready'} now={nowOf(live)} turns={visibleTurns} live={live} scrollKey={turns.length}
     chips={{ label: 'What to type · one PingAir day', tryNext: false, items: prompts.map((p) => ({ id: p.id, text: p.verbatim, title: p.text, onPick: () => ask(p.verbatim, p) })) }}
-    composer={{ kind: 'chat', onSubmit: ask, running: busy, maxLength: 10240, placeholder: 'Choose a chapter prompt or ask your travel assistant…' }} panel={<ChapterSettings chapter={{ id: currentChapter, title: info?.realByChapter?.find((c) => c.id === currentChapter)?.title || 'MCP: allow all, allow some, block' }} source={mode} settings={settings} onChange={setSettings} busy={busy} onRerun={() => { const p = PROMPTS.find((item) => item.id === currentChapter); if (p) ask(p.text, p); }} />} />;
+    composer={{ kind: 'chat', onSubmit: ask, running: busy, maxLength: 10240, placeholder: 'Choose a chapter prompt or ask your travel assistant…' }} panel={<ChapterSettings chapter={{ id: currentChapter, title: info?.realByChapter?.find((c) => c.id === currentChapter)?.title || 'MCP: allow all, allow some, block' }} source={mode} guardOff={currentChapter === 'c6' && activeRun?.chapter === 'c6' && turns.some((turn) => turnRuns[turn.id] === activeRunId && turn.ucId === 'c6' && turn.settings?.ai_guard === 'off' && turn.status === 'done' && activeRun?.hops?.some((hop) => hop.kind === 'guard-check' && hop.response?.body?.action === 'uninspected'))} settings={settings} onChange={setSettings} busy={busy} onRerun={() => { const p = PROMPTS.find((item) => item.id === currentChapter); if (p) ask(p.text, p); }} />} />;
   return <>
     <ConsumerViews labId={LAB_ID} site={SITE} user={USER} prompts={prompts} busy={busy || !modeKnown} onAsk={ask} agent={agent}
       shellBar={{ brand: { mark: 'PA', name: 'AI Control · PingAir', href: '#' }, mode: { value: mode || 'mock', onChange: chooseMode, realAvailable: info?.realAvailable === true, realHint }, theme: { value: theme, onChange: setTheme }, fontSize: { value: fontSize, onChange: setFontSize }, onReset: () => { if (window.confirm('Reset the lab? This clears the conversation and its shown evidence.')) startOver(); }, version: `v${info?.version || '0.1.0'}` }}
       layoutProps={{ onStartOver: startOver, denyHeld: async () => false, heldAt: 'the configured AI Control product', evidence }}
       details={(slot) => <main className="work page aic-work" id="main"><h1 className="sr-only">One PingAir day: agent and evidence</h1>{slot}</main>}
       story={mode === 'mock' ? { runHops: () => activeRun?.hops || [], held: false, answerHold: () => false, mode, modeKnown } : null}
-      overlays={<><ModeModal mode={mode} storageKey="aic-mode" lines={MODE_LINES} />{modeError && <p className="notice aic-mode-error" role="alert">{modeError}</p>}</>} />
+      overlays={<><ModeModal mode={mode} storageKey="aic-mode" lines={MODE_LINES} suppress={mode === 'mock' && storyOn} />{modeError && <p className="notice aic-mode-error" role="alert">{modeError}</p>}</>} />
   </>;
 }

@@ -7,6 +7,8 @@ import './top-menu/top-menu.css';
 import './agent-run/agent-run.css';
 import './evidence/evidence.css';
 import './components/JsonPane.css';
+import './gateway-trace/gateway-trace.css';
+import './run-observability/run-observability.css';
 import './story/story.css';
 import './app.css';
 createRoot(document.getElementById('root')).render(<App />);

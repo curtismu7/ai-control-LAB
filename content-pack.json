@@ -1,0 +1,41 @@
+{
+  "schema": "demo-content-pack/1",
+  "id": "ai-control-lab",
+  "title": "AI Control features: one PingAir day",
+  "version": "0.1.0",
+  "demo": {
+    "id": "ai-control-lab",
+    "name": "AI Control features: one PingAir day",
+    "catalog": "D000",
+    "baseUrl": "http://localhost:7854",
+    "doctor": "/api/health",
+    "tags": ["pingone-privilege", "ai-agent-security", "simulated", "real"]
+  },
+  "glossary": [
+    {"id": "consumer-run", "term": "One conversation, one run", "definition": "Site, corner agent, full agent and Agent + Evidence show the same conversation. Sequence, Movie reel, Topology, Tokens and Flow inspect the same completed run."},
+    {"id": "working-refusal", "term": "A working refusal", "definition": "A denied tool, identity, intent, content or model action is the control doing its job, not a failed demonstration."},
+    {"id": "real-boundary", "term": "Real boundary", "definition": "Real calls only the chapter's configured upstream and never silently falls back to Mock. Missing configuration and missing product operations remain disabled or blocked."},
+    {"id": "evidence-origin", "term": "Evidence origin", "definition": "Mock run rows are simulated and Real rows are responses. Unread product logs are explicitly not-logged; direct model calls are not gateway exchanges."},
+    {"id": "pingair-fiction", "term": "Fictional PingAir scenario", "definition": "PingAir, the passenger, bookings and travel details are lab fiction. The assistant is scripted rather than an open-ended LLM agent."}
+  ],
+  "sources": [
+    {"id": "lab-spec", "title": "AI Control consolidated lab specification", "url": "https://example.invalid/ai-control/spec", "kind": "lab-specification", "use": "Defines the thirteen chapters, ownership boundaries, Real dependencies and evidence claims.", "status": "read", "checked": "2026-12-07"}
+  ],
+  "cards": [
+    {"id": "one-day", "label": "One PingAir day, thirteen controls", "description": "Choose a verbatim travel-assistant prompt, then compare its decision across the five Evidence views.", "group": "try-it", "action": {"type": "route", "href": "/?full=1"}, "terms": ["consumer-run", "working-refusal"], "story": "S01"},
+    {"id": "tool-identity", "label": "Tools, identity and intent", "description": "C1–C5 compare MCP doors, Cedar policy, a partner-agent hand-off, federated workload identity and declared intent.", "group": "concept", "action": {"type": "route", "href": "/?details=1"}, "terms": ["working-refusal", "real-boundary"], "story": "S02"},
+    {"id": "content-model", "label": "Content and model boundaries", "description": "C6–C11 show AI Guard, detector actions, Model Armor, model access, semantic cache and the sidecar transport claim.", "group": "concept", "action": {"type": "route", "href": "/?details=1"}, "terms": ["working-refusal", "evidence-origin"], "story": "S03"},
+    {"id": "deployment-discovery", "label": "Self-hosted and discovered agents", "description": "C12–C13 distinguish local handling from inferred network calls and audit-only discovery from explicit enforcement.", "group": "reference", "action": {"type": "route", "href": "/?details=1"}, "terms": ["real-boundary"], "story": "S04"},
+    {"id": "story", "label": "Play the consumer-first Story", "description": "Story is Mock-only. Play follows one allowed, one narrowed and one refused prompt; manual input stops playback and a Real run is never replayed automatically.", "group": "try-it", "action": {"type": "route", "href": "/?story=1"}, "terms": ["consumer-run", "pingair-fiction"], "story": "S05"}
+  ],
+  "diagrams": [
+    {"id": "ai-control-five-evidence-views", "label": "One run in Sequence, Movie reel, Topology, Tokens and Flow", "href": "/?details=1", "mode": "simulated"}
+  ],
+  "stories": [
+    {"id": "S01", "title": "One conversation, many views", "say": "Start as a traveller. The same PingAir run remains available when you open its agent and evidence details."},
+    {"id": "S02", "title": "Identity and policy boundaries", "say": "A working refusal is the demonstration. Door scope, Cedar, actor chains, workload identity and intent each need distinct evidence."},
+    {"id": "S03", "title": "Protect content and model calls", "say": "Compare guarding with no inspection, redaction with blocking, enforcement with monitoring and cache evidence with a lucky fast answer."},
+    {"id": "S04", "title": "Do not invent coverage", "say": "A synthetic topology does not prove a live localhost hop or console inventory. Missing Real operations stay named and blocked."},
+    {"id": "S05", "title": "Let the Story drive", "say": "Mock Story uses the application's data. Play can pause and manual input takes over; Real does not auto-run saved turns."}
+  ]
+}

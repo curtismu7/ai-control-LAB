@@ -1,8 +1,19 @@
 /* Lab-only content surfaces. Consumer views, header, agent and evidence use the kit CSS. */
 body { margin: 0; }
+/* The consumer wrapper is display:contents; its lab-owned main and the canonical frame are the actual layout boxes. */
+.aic-work [data-testid="agent-run"] { display: grid; grid-template-columns: var(--agent-w, clamp(340px, 30vw, 470px)) minmax(0, 1fr); }
+.aic-work [data-testid="agent-run"] .agentcol, .aic-work [data-testid="agent-run"] .evcol { width: auto; }
+.aic-work [data-testid="agent-run"] .agentcol { z-index: 1; }
+.aic-work [data-testid="agent-run"] .evcol { position: relative; z-index: 2; }
+.aic-work [data-testid="agent-run"] .agentcol-split { display: none; }
+@media (max-width: 899px) {
+  .aic-work [data-testid="agent-run"] { grid-template-columns: minmax(0, 1fr); }
+  .aic-work [data-testid="agent-run"] .agentcol, .aic-work [data-testid="agent-run"] .evcol { width: 100%; }
+}
 main { font-family: var(--font-family-base, sans-serif); }
 .aic-work { max-width: 2200px; width: 100%; margin-inline: auto; padding: var(--s-4); }
 .aic-settings { position: relative; }
+.aic-guard-warning { padding: var(--s-2h); font-size: var(--fs-sm); }
 .aic-settings__toggle { padding: var(--s-1) var(--s-2); min-height: 30px; font-size: var(--fs-sm); }
 .aic-settings__pop { position: absolute; z-index: 25; inset-inline-start: 0; top: calc(100% + var(--s-2)); width: min(290px, calc(100vw - 32px)); display: grid; gap: var(--s-3); padding: var(--s-3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
 .aic-settings__pop p { margin: 0; color: var(--muted); font-size: var(--fs-sm); }

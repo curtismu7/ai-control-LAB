@@ -129,6 +129,46 @@ test('C6 403 is not AI Guard enforcement without 400 content_blocked', async () 
   const run = await realChapter('c6', '', {}, { env: baseEnv, fetchImpl });
   assert.equal(run.decision.outcome, 'UNREADABLE'); assert.match(run.text, /not labelled a guard block/);
 });
+for (const [name, reply] of [
+  ['an empty body', response('', 200)],
+  ['a non-JSON body', response('not json', 200)],
+  ['unrelated JSON', response({ unexpected: true }, 200)],
+  ['blank model content', response({ content: [{ type: 'text', text: '   ' }] }, 200)],
+]) test(`C6 treats ${name} on HTTP 200 as unreadable, never an allowed model result`, async () => {
+  const { fetchImpl } = recorder(() => reply);
+  const run = await realChapter('c6', '', {}, { env: baseEnv, fetchImpl });
+  assert.equal(run.decision.outcome, 'UNREADABLE');
+  assert.equal(run.hops[0].verdict, 'info');
+  assert.match(run.text, /did not return the specified AI Guard refusal/);
+});
+for (const [name, reply] of [
+  ['an empty body', response('', 200)],
+  ['a non-JSON body', response('not json', 200)],
+  ['unrelated JSON', response({ Spec: {} }, 200)],
+]) test(`C7 treats ${name} on HTTP 200 as an unreadable configuration, never a successful read`, async () => {
+  const { fetchImpl } = recorder(() => reply);
+  const run = await realChapter('c7', '', {}, { env: baseEnv, fetchImpl });
+  assert.equal(run.decision.outcome, 'UNREADABLE');
+  assert.equal(run.hops[0].verdict, 'info');
+  assert.doesNotMatch(run.text, /configuration was read/);
+});
+for (const [name, body] of [
+  ['an object in OpenAI content', { choices: [{ message: { content: { answer: 'not text' } } }] }],
+  ['an object in Anthropic text', { content: [{ type: 'text', text: { answer: 'not text' } }] }],
+  ['an array in Anthropic text', { content: [{ type: 'text', text: ['not', 'text'] }] }],
+]) test(`C6 treats ${name} as unreadable without throwing or coercing it`, async () => {
+  const { fetchImpl } = recorder(() => response(body));
+  const run = await realChapter('c6', '', {}, { env: baseEnv, fetchImpl });
+  assert.equal(run.decision.outcome, 'UNREADABLE');
+  assert.equal(run.hops[0].verdict, 'info');
+});
+test('C7 never calls a refused response containing configuration READ ONLY', async () => {
+  const { fetchImpl } = recorder(() => response({ Spec: { AIGuardConfig: { Enabled: true } } }, 403));
+  const run = await realChapter('c7', '', {}, { env: baseEnv, fetchImpl });
+  assert.equal(run.decision.outcome, 'UNREADABLE');
+  assert.equal(run.hops[0].verdict, 'deny');
+  assert.doesNotMatch(run.text, /configuration was read/);
+});
 test('C10 cannot infer a hit from equal text or latency', async () => {
   const { fetchImpl } = recorder(() => response({ content: [{ type: 'text', text: 'same' }] }));
   const run = await realChapter('c10', '', {}, { env: baseEnv, fetchImpl });
