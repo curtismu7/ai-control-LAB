@@ -1,0 +1,6 @@
+# Console captures may contain internal URLs and tenant data. Keep local only.
+docs/console-assets/
+docs/console-links.local.json
+node_modules/
+.DS_Store
+.env

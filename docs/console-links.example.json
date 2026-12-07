@@ -1,0 +1,55 @@
+{
+  "c1": {
+    "screenshot": "console-assets/c1-doors.png",
+    "url": "https://local.procyon.ai:8643/ui/",
+    "reviewed": false
+  },
+  "c2": {
+    "screenshot": "console-assets/c2-cedar-policy.png",
+    "reviewed": false
+  },
+  "c3": {
+    "screenshot": "console-assets/c3-a2a-application.png",
+    "reviewed": false
+  },
+  "c4": {
+    "screenshot": "console-assets/c4-federated-identity.png",
+    "reviewed": false
+  },
+  "c5": {
+    "screenshot": "console-assets/c5-ai-intents.png",
+    "reviewed": false
+  },
+  "c6": {
+    "screenshot": "console-assets/c6-ai-guard.png",
+    "reviewed": false
+  },
+  "c7": {
+    "screenshot": "console-assets/c7-content-protection.png",
+    "reviewed": false
+  },
+  "c8": {
+    "screenshot": "console-assets/c8-llm-inspector.png",
+    "reviewed": false
+  },
+  "c9": {
+    "screenshot": "console-assets/c9-model-limits.png",
+    "reviewed": false
+  },
+  "c10": {
+    "screenshot": "console-assets/c10-semantic-cache.png",
+    "reviewed": false
+  },
+  "c11": {
+    "screenshot": "console-assets/c11-polaris-model.png",
+    "reviewed": false
+  },
+  "c12": {
+    "screenshot": "console-assets/c12-self-hosted-nodes.png",
+    "reviewed": false
+  },
+  "c13": {
+    "screenshot": "console-assets/c13-personal-agents.png",
+    "reviewed": false
+  }
+}

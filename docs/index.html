@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#051727">
+  <title>AI Control: one PingAir day</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect rx='10' width='40' height='40' fill='%23d20e0f'/%3E%3Cpath d='M12 10h10a8 8 0 010 16h-5v6h-5zm5 5v6h5a3 3 0 000-6z' fill='white'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="shared-ui.css">
+  <link rel="stylesheet" href="ui-mock.css">
+</head>
+<body>
+  <svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs><symbol id="i-story" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 016.5 3H20v15H6.5A2.5 2.5 0 004 20.5zM4 20.5V5.5M6.5 18H20M8 8h8M8 12h5"/></symbol><symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 115 0c0 2-2.5 2-2.5 4M12 17h.01"/></symbol><symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol><symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 10a9 9 0 111 7M3 4v6h6"/></symbol><symbol id="i-air" viewBox="0 0 48 32"><path d="M2 22C15 20 26 11 32 3l6-1-13 14 18 1 3 4-15 2-11 8-5-1 6-7z"/></symbol><symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4zM8 9h8M8 12h4"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2l8 3v6c0 5-3 9-8 11-5-2-8-6-8-11V5zM8 12l3 3 6-7"/></symbol><symbol id="i-link" viewBox="0 0 24 24"><path d="M13 5h6v6M19 5l-9 9M11 5H5v14h14v-6"/></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="M3 17l5-5 4 4 3-3 6 6"/></symbol><symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18L18 6"/></symbol><symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16M14 6l6 6-6 6"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l4 4L19 6"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M8 4l12 8-12 8z"/></symbol></defs></svg>
+  <header class="aic-header" data-testid="shell-bar">
+    <div class="aic-head">
+      <button class="icon-btn mobile-only" id="nav-button" aria-label="Show chapters" aria-expanded="false" aria-controls="chapter-nav"><svg><use href="#i-menu"/></svg></button>
+      <a href="#" class="brand" aria-label="PingAir AI Control home"><span class="brand-mark"><svg><use href="#i-air"/></svg></span><span><strong>PingAir</strong><small>AI CONTROL</small></span></a>
+      <span class="header-divider"></span>
+      <div class="page-name"><strong>One day. Thirteen controls.</strong><span>AI Control, built for the agentic enterprise</span></div>
+      <div class="mode-cluster" role="group" aria-label="Run mode"><span>Mode</span><button class="mode-control" id="mode-button" aria-label="Run mode: Mock, change mode"><i></i>Mock <span class="muted">⌄</span></button></div>
+      <div class="demo-story" role="group" aria-label="Demo or Story"><button id="demo-tab" aria-pressed="true" data-story-mode="off"><svg><use href="#i-chat"/></svg>Demo</button><button id="story-tab" aria-pressed="false" data-story-mode="on"><svg><use href="#i-story"/></svg>Story</button></div>
+      <div class="aic-tools">
+        <span id="user-name" class="signed-in"><span class="user-dot">JL</span><span>Jordan Lee</span></span>
+        <button class="icon-btn" id="theme-button" aria-label="Switch theme" title="Light / dark">☼</button>
+        <button class="icon-btn desktop-tool" id="font-button" aria-label="Change text size" title="Change text size">A<span class="font-sup">A</span></button>
+        <button class="icon-btn" data-help aria-label="Demo help" title="Demo help"><svg><use href="#i-help"/></svg></button>
+        <button class="icon-btn desktop-tool" data-reset aria-label="Start over" title="Start over"><svg><use href="#i-reset"/></svg></button>
+      </div>
+    </div>
+    <div class="aic-toolbar"><span class="toolbar-spacer"></span><span id="run-label" class="run-label"><span class="status-dot"></span>Ready to explore</span><label class="preference mobile-pref">Perspective<select id="preference" aria-label="Perspective"><option value="insights">Agent insights</option><option value="technical">Technical view</option></select></label></div>
+    <div class="mobile-tools mobile-only">
+      <button id="font-mobile">Text size</button><button data-reset>Start over</button><button data-samples>Samples</button><button data-help>Help</button>
+    </div>
+  </header>
+
+  <main class="app-frame">
+    <section class="story-heading" id="story-heading" aria-label="Page introduction">
+      <div>
+        <div class="eyebrow"><span class="status-dot"></span>AI CONTROL (FORMERLY PINGONE PRIVILEGE)</div>
+        <h1>The agent takes the trip.<br><span>You set the boundaries.</span></h1>
+        <p>One conversational travel day through thirteen AI Control decisions, from the tool doorway to the model behind the reply.</p>
+      </div>
+      <div class="day-line"><span class="day-number">08:42<span>AM</span></span><span>San Francisco → Zürich</span><strong>JORDAN'S TRAVEL DAY <span>✦</span></strong></div>
+    </section>
+
+    <div class="workspace">
+      <aside class="chapter-rail" id="chapter-nav" aria-label="AI Control chapters">
+        <div class="rail-heading"><span class="eyebrow">ONE PINGAIR DAY</span><span class="count-chip">13 chapters</span></div>
+        <p class="rail-intro">Follow the decisions as the agent moves from a request to a response.</p>
+        <ol id="chapter-list"></ol>
+        <div class="rail-bottom"><span class="avatar"><svg><use href="#i-air"/></svg></span><div><strong>PingAir</strong><span>AI Control features</span></div><button class="icon-btn" data-help aria-label="About this demo"><svg><use href="#i-arrow"/></svg></button></div>
+      </aside>
+
+      <div class="run-workspace">
+        <div class="section-lead"><div><span class="eyebrow" id="chapter-kicker">C1 · THE FIRST REQUEST</span><h2 id="chapter-heading"></h2></div><div class="lead-actions"><button class="button secondary" data-console><svg><use href="#i-shield"/></svg>Open console <svg class="small-icon"><use href="#i-link"/></svg></button><button class="button secondary" data-screenshot><svg><use href="#i-image"/></svg>Screenshot</button></div></div>
+        <section class="resource-strip" id="resource-strip" aria-label="Chapter demo resources"><div class="resource-icon"><svg><use href="#i-shield"/></svg></div><span class="resource-status"><strong>Privilege demo backup</strong><span>Keep the story moving if the console is unavailable.</span></span><button data-screenshot><svg><use href="#i-image"/></svg>View screenshot</button><a id="source-link" target="_blank" rel="noreferrer"><span>Go deeper</span><span id="source-name"></span><svg><use href="#i-link"/></svg></a></section>
+        <div class="preference-row"><nav class="mobile-chapters mobile-only"><label for="chapter-select">Chapter</label><select id="chapter-select" aria-label="Choose chapter"></select></nav><label class="preference"><span class="status-dot"></span>Focus<select id="preference-secondary" aria-label="Behavior focus"><option value="insights">Agent insights & access</option><option value="all">All agent behavior</option></select></label><span class="mock-note">No live calls. Evidence follows the selected chapter.</span></div>
+        <section class="work-grid">
+          <section class="agent-column" aria-labelledby="agent-title">
+            <div class="panel-heading"><div class="agent-name"><span class="agent-avatar"><svg><use href="#i-air"/></svg></span><div><h3 id="agent-title">Your PingAir agent</h3><span>Acting for Jordan Lee</span></div></div><span class="chip" id="agent-state">Ready</span></div>
+            <label class="step-switch"><input id="show-steps" type="checkbox"><span class="toggle"></span><span>Show each step</span></label>
+            <div class="chat-messages" id="chat-messages" aria-live="polite">
+              <div class="message agent"><div class="message-meta"><span class="mini-avatar">P</span>PingAir agent<time>08:42 AM</time></div><div class="message-bubble"><p>Good morning, Jordan. Your Zürich trip starts with your permission, not a blank cheque.</p><p>I can search, compare and book within the access you delegate. <strong>Choose a chapter to see the control behind the decision.</strong></p></div></div>
+              <div class="message agent"><div class="message-meta"><span class="mini-avatar">P</span>PingAir agent<time>08:42 AM</time></div><div class="message-bubble"><p>For content inspection, I can enable AI Guard. When disabled, requests pass through uninspected. Not recommended.</p><button class="button secondary" data-armor-open><svg><use href="#i-shield"/></svg>Review AI Guard</button></div></div>
+            </div>
+            <div class="composer" id="composer"><div class="composer-label"><span class="eyebrow">ASK YOUR AGENT</span><span class="model-label">Polaris via AI Control <span class="status-dot"></span></span></div><form id="prompt-form"><textarea id="prompt-input" rows="3" aria-label="Ask PingAir" maxlength="10000" placeholder="What would you like me to do?"></textarea><div class="composer-actions"><button type="button" class="quiet-btn" data-samples>View samples</button><span>13 chapters · one day</span><button class="send-button" type="submit" id="send-button"><svg><use href="#i-air"/></svg><span>Send</span><svg class="small-icon"><use href="#i-arrow"/></svg></button></div></form><div class="suggestion-list" id="suggestion-list"></div></div>
+            <div class="agent-footer"><span><i class="secure-dot"></i>Scoped to your current chapter</span><button data-reset title="Start over"><svg><use href="#i-reset"/></svg>Start over</button></div>
+          </section>
+          <section class="evidence-column" aria-labelledby="evidence-title">
+            <div class="evidence-heading"><div class="evidence-name"><span class="eyebrow">AI CONTROL · RUN EVIDENCE</span><h3 id="evidence-title">Sequence</h3><p id="evidence-subtitle"></p></div><span class="chip">MOCK ENGINE</span></div>
+            <nav class="evidence-tabs" id="evidence-tabs" aria-label="Evidence views"></nav>
+            <div class="mobile-evidence-tabs mobile-only" id="evidence-mobile"></div>
+            <div id="evidence-content" class="evidence-content"></div>
+          </section>
+        </section>
+      </div>
+    </div>
+    <footer class="page-footer"><span><strong>One demo.</strong> Thirteen AI Control decisions. A safer agentic day.</span><span class="chip">INTERACTIVE UI PROTOTYPE</span></footer>
+  </main>
+  <div id="dialog-layer" class="dialog-layer"></div>
+  <div id="story-layer" class="story-layer" aria-live="polite"></div>
+  <div class="toast-region" aria-live="polite" aria-atomic="true"></div>
+  <script src="ui-mock.js"></script>
+</body>
+</html>
