@@ -9,7 +9,7 @@ const SITE_PROMPTS = require('../../web/src/site.js').PROMPTS;
 const SITE = { story: { header: 'AI Control: one PingAir day', lead: 'One personal assistant. Thirteen clear boundaries across one travel day.' } };
 const storyDocument = () => toApi(buildAutoStory({ site: SITE, prompts: SITE_PROMPTS, runs: SITE_PROMPTS.map((prompt) => mockChapter(prompt.id).hops) }));
 import { defaultAllowedHosts, hostGuard, writeGuard } from './guards.js';
-import { REAL_SETTING_NAMES, CHAPTERS, chapterMetadata, matchPrompt, mockChapter, realChapter } from './chapters/index.js';
+import { REAL_SETTING_NAMES, CHAPTERS, DEFINITIONS, chapterMetadata, matchPrompt, mockChapter, realChapter } from './chapters/index.js';
 import { buildAutoStory, toApi } from './story/autoScript.js';
 
 export const PORT = 7854;
@@ -55,9 +55,9 @@ export function createApp({ env = process.env, fetchImpl = globalThis.fetch } = 
     finally { w.realRunning = false; }
   });
   app.post('/api/chat', (req, res) => {
-    workspace(req); const { prompt, settings = {} } = req.body ?? {};
+    const w = workspace(req); const { prompt, settings = {} } = req.body ?? {};
     if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 10240) return res.status(400).json({ error: 'bad_prompt', message: 'Type a prompt of 1 to 10,240 characters.' });
-    const chapter = matchPrompt(prompt);
+    const chapter = w.source === 'real' && ['c6', 'c7', 'c8'].includes(req.body?.chapter) ? DEFINITIONS.find((chapter) => chapter.id === req.body.chapter) : matchPrompt(prompt);
     return chapter ? res.json({ chapter: chapter.id, useCase: chapter.id, settings }) : res.json({ text: 'Choose one of the thirteen What to type prompts to see a named AI Control decision. I will not improvise a privileged action.' });
   });
   app.get('/api/observability', (_req, res) => res.json({ schema: 'run-observability/1', source: 'mock', events: [], note: 'The lab has not run yet.' }));
