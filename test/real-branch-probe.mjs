@@ -10,7 +10,7 @@ const env = {
   PGC_GW_KEY_LAB_AICONTROL_FULL: 'full-secret', PGC_GW_KEY_LAB_AICONTROL_LIMITED: 'limited-secret', PGC_GW_KEY_LAB_AICONTROL_BLOCKED: 'blocked-secret',
   PF_ISSUER: `https://${domains.pf}/issuer`, PF_CLIENT_ID: 'cedar-client', PF_CLIENT_SECRET: 'cedar-secret', PF_SCOPE: 'read', DOOR_URL: `https://${domains.gateway}/lab-pftoken-full/mcp`,
   AWS_AGENT_A2A_URL: `https://${domains.a2a}/aws-agent-zurich/a2a`, MAIN_AGENT_KEY: 'a2a-secret',
-  WI_REAL_GATEWAY_URL: `https://${domains.gateway}`, WI_REAL_PF_URL: `https://${domains.pf}`, WI_REAL_CLIENT_ID: 'wi-client', WI_REAL_CLIENT_SECRET: 'wi-secret', WI_REAL_AGENT_APP: 'federated-door',
+  WI_REAL_GATEWAY_URL: `https://${domains.gateway}`, WI_REAL_PF_URL: `https://${domains.pf}`, WI_REAL_CLIENT_ID: 'wi-client', WI_REAL_CLIENT_SECRET: 'wi-secret', WI_REAL_AGENT_APP: 'lab-pftoken-full',
   MA_LLM_URL: `https://${domains.model}/llm/anthropic`, MA_LLM_MODEL: 'meridian-pro', MA_LLM_KEY: 'lab-meridian-llm-key', MA_LLM_KEY_GUARDED: 'lab-meridian-llm-guarded-key',
   PRIV_LOG_CONSOLE_URL: `https://${domains.console}`, PRIV_LOG_CONSOLE_TENANT: 'acme', PRIV_EXPLORER_API_KEY: 'console-key', PRIV_EXPLORER_API_SECRET: 'console-secret',
   PMA_LLM_GATEWAY_URL: `https://${domains.model}`, PMA_LLM_VIRTUAL_KEY: 'pma-secret', PMA_LLM_MODEL: 'meridian-pro', PMA_LLM_INSPECTOR_PATH: '/inspect',

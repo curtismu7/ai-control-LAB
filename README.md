@@ -49,7 +49,7 @@ Story is generated from the lab's data and works only after `/api/info` confirms
 | C1 MCP doors | privilege-gateway-client | `lab-aicontrol-full`, `lab-aicontrol-limited`, `lab-aicontrol-blocked` |
 | C2 Cedar | cedar-in-privilege | Existing `lab-pftoken-full` and its Active health-tool block gate |
 | C3 A2A with AWS | privilege-a2a-anthropic-demo | Existing named `aws-agent-*` door in the owner's source Real config |
-| C4 Federated identity | workload-identity | `lab-aicontrol-federated-key`; owner-mapped door and issuer/JWKS/audience registration |
+| C4 Federated identity | workload-identity | Existing `lab-pftoken-full` and its PFtoken NonHumanIdentity via `WI_REAL_*` |
 | C5 Intent | intent-console-lab | An enforced out-of-intent policy and named key/door; inventory alone is not enforcement |
 | C6 AI Guard | ai-guard-demo | `lab-meridian-llm-guarded-key` / `lab-meridian-llm-key` and non-secret configuration observation |
 | C7 Content Protection | data-protection | Non-secret AI Guard settings on `lab-meridian-llm-guarded-key` |
@@ -67,7 +67,7 @@ The exact setting names are in `.env.example`. The consumer UI sends only the ch
 
 Real never falls back to Mock. Each chapter reads only its named settings, uses a short timeout, redacts tokens and secrets, and returns a live refusal without another attempt. C5, C12 and C13 record missing owner operations. This build tests all Real branches against local HTTP stubs only. Live verification is owner-only and must include `gw-policy-check.sh` for `lab-aicontrol-full`, `lab-aicontrol-limited`, `lab-aicontrol-blocked` and `lab-pftoken-full`.
 
-See `docs/VENDORED-SOURCES.md` for exact kit provenance and `docs/STEP-3-REAL.md` for the 37 stubbed Real tests and the 14 branch-removal proofs. `shared/recordings` and B7 are PARKED and not included. The local build is not done: the owner must run the fourteen live checks, verify gateway policies and either resolve or waive the named C4, C5, C6-off, C11, C12 and C13 dependencies.
+See `docs/VENDORED-SOURCES.md` for exact kit provenance and `docs/STEP-3-REAL.md` for the 37 stubbed Real tests and the 14 branch-removal proofs. `shared/recordings` and B7 are PARKED and not included. The local build is not done: the owner must run the fourteen live checks, verify gateway policies and either resolve or waive the named C5, C6-off, C11, C12 and C13 dependencies. C4's PF token audience and tools/list 200 were separately observed by the owner; local verification remains stub-only.
 
 ## Third-party notice
 

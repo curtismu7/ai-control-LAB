@@ -18,7 +18,7 @@ The partner card is discovered before `message/send`. Zürich hotel research cro
 
 ## C4 — Federated identities
 
-The agent authenticates with a JWT from its own issuer, without a shared gateway secret. The wrong issuer is refused. The browser never receives the client secret or JWT. Live verification is blocked until the owner provides the federated door, issuer/JWKS/audience registration and NonHumanIdentity custodian.
+The agent authenticates with a JWT from its own issuer, without a shared gateway secret. The wrong issuer is refused. The browser never receives the client secret or JWT. Real selects the existing `lab-pftoken-full` door and PFtoken NonHumanIdentity through `WI_REAL_*`. Local verification uses gateway/PF stubs only; the owner separately observed a matching PF token audience and tools/list 200.
 
 ## C5 — Intent
 

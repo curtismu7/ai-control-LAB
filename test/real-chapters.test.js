@@ -12,7 +12,7 @@ const baseEnv = {
   PGC_GW_KEY_LAB_AICONTROL_FULL: 'full-secret', PGC_GW_KEY_LAB_AICONTROL_LIMITED: 'limited-secret', PGC_GW_KEY_LAB_AICONTROL_BLOCKED: 'blocked-secret',
   PF_ISSUER: `https://${domains.pf}/issuer`, PF_CLIENT_ID: 'cedar-client', PF_CLIENT_SECRET: 'cedar-secret', PF_SCOPE: 'read', DOOR_URL: `https://${domains.gateway}/lab-pftoken-full/mcp`,
   AWS_AGENT_A2A_URL: `https://${domains.a2a}/aws-agent-zurich/a2a`, MAIN_AGENT_KEY: 'a2a-secret',
-  WI_REAL_GATEWAY_URL: `https://${domains.gateway}`, WI_REAL_PF_URL: `https://${domains.pf}`, WI_REAL_CLIENT_ID: 'wi-client', WI_REAL_CLIENT_SECRET: 'wi-secret', WI_REAL_AGENT_APP: 'federated-door',
+  WI_REAL_GATEWAY_URL: `https://${domains.gateway}`, WI_REAL_PF_URL: `https://${domains.pf}`, WI_REAL_CLIENT_ID: 'wi-client', WI_REAL_CLIENT_SECRET: 'wi-secret', WI_REAL_AGENT_APP: 'lab-pftoken-full',
   MA_LLM_URL: `https://${domains.model}/llm/anthropic`, MA_LLM_MODEL: 'meridian-pro', MA_LLM_KEY: 'lab-meridian-llm-key', MA_LLM_KEY_GUARDED: 'lab-meridian-llm-guarded-key',
   PRIV_LOG_CONSOLE_URL: `https://${domains.console}`, PRIV_LOG_CONSOLE_TENANT: 'acme', PRIV_EXPLORER_API_KEY: 'console-key', PRIV_EXPLORER_API_SECRET: 'console-secret',
   PMA_LLM_GATEWAY_URL: `https://${domains.model}`, PMA_LLM_VIRTUAL_KEY: 'pma-secret', PMA_LLM_MODEL: 'meridian-pro', PMA_LLM_INSPECTOR_PATH: '/inspect',
@@ -51,6 +51,11 @@ function planFor(id) {
       env: {}, prompt: DEFINITIONS[2].prompt.text, expected: [{ host: domains.a2a, path: '/aws-agent-zurich/a2a/.well-known/agent-card.json', method: 'GET' }, { host: domains.a2a, path: '/aws-agent-zurich/a2a', method: 'POST' }],
       handler(req, n) { if (n === 2) assert.equal(JSON.parse(req.body).method, 'message/send'); return n === 1 ? response({ name: 'AWS hotel agent', url: 'https://aws.example/012345678901' }) : response({ jsonrpc: '2.0', result: { status: { state: 'completed' }, artifacts: [] } }); },
       verify(run) { assert.equal(run.hops[0].kind, 'agent-card'); assert.match(run.text, /not an independently observed act claim/); },
+    };
+    case 'c4': return {
+      env: {}, expected: [{ host: domains.pf, path: '/as/token.oauth2', method: 'POST' }, { host: domains.gateway, path: '/lab-pftoken-full/mcp', method: 'POST' }],
+      handler(req, n) { return n === 1 ? response({ access_token: 'minted-token', token_type: 'Bearer' }) : response({ jsonrpc: '2.0', id: 1, result: { tools: [{ name: 'whoami' }] } }); },
+      verify(run) { assert.equal(run.decision.outcome, 'PERMIT'); assert.match(run.text, /No gateway secret was sent/); },
     };
     case 'c6': return {
       env: {}, expected: [{ host: domains.model, path: '/llm/anthropic/v1/messages', method: 'POST' }],
@@ -106,9 +111,12 @@ for (const chapter of DEFINITIONS) {
   });
 }
 
-test('C4 blocked federated door mapping is explicit and cannot use a static inherited key', async () => {
-  assert.match(DEFINITIONS.find((c) => c.id === 'c4').blocked, /door associated/);
-  await assert.rejects(realChapter('c4', '', {}, { env: baseEnv, fetchImpl: async () => { throw new Error('not called'); } }), { code: 'live_not_configured' });
+test('C4 selects the existing federated door without a static inherited key', async () => {
+  assert.equal(DEFINITIONS.find((c) => c.id === 'c4').blocked, null);
+  const plan = planFor('c4'); const { calls, fetchImpl } = recorder(plan.handler);
+  await realChapter('c4', '', {}, { env: baseEnv, fetchImpl });
+  assert.equal(calls[1].path, '/lab-pftoken-full/mcp');
+  assert.equal(JSON.stringify(calls).includes('wi-secret'), false);
 });
 test('C1 single blocked door shows its observed policy refusal instead of a local not_implemented error', async () => {
   const plan = planFor('c1'); const { fetchImpl, calls } = recorder(plan.handler);

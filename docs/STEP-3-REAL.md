@@ -23,9 +23,9 @@ The MacBook Air was unavailable (`ssh: connect to host curtiss-macbook-air.local
 
 ## How deletion is proven
 
-For each chapter, `prove-real-branches.mjs` copies the repository outside the repo, excluding `node_modules`, `.git` and `dist`. It replaces only that chapter's direct `switch` dispatch line with a `branch_removed_<id>` sentinel. `test/real-branch-probe.mjs` runs the copied implementation with all configured upstream calls replaced by a function which throws if called. It asserts the exact deletion code and message. There is no live network call.
+For each chapter, `prove-real-branches.mjs` copies the repository outside the repo, excluding `node_modules`, `.git`, `dist`, symbolic links and private `.env`/`.env.*` files (only exact `.env.example` is retained). It rejects unsafe copies and always removes each temporary directory. It replaces only that chapter's direct `switch` dispatch line with a `branch_removed_<id>` sentinel. `test/real-branch-probe.mjs` runs the copied implementation with all configured upstream calls replaced by a function which throws if called. It asserts the exact deletion code and message. There is no live network call.
 
-C4, C5, C12 and C13 are deliberately blocked in the real application. Only their disposable mutation copies bypass that guard to reach the removed dispatch line; the probe supplies the private stub settings so the guard is the only bypass. The tracked source and its normal 37-test suite have no such environment bypass. The original Node test-name-pattern approach was rejected because it skipped the test bodies required by the proof.
+C5, C12 and C13 are deliberately blocked in the real application. Only their disposable mutation copies bypass that guard to reach the removed dispatch line; the probe supplies private synthetic stub settings so the guard is the only bypass. The tracked source and its normal suite have no such environment bypass. C4 uses the existing `lab-pftoken-full` selection with synthetic PF/gateway calls.
 
 The proof is about the branch-deletion sentinel, not a claim that blocked chapters work with Real infrastructure. No upstream call can occur after removal: the probe explicitly rejects such a call.
 
@@ -41,4 +41,4 @@ The proof is about the branch-deletion sentinel, not a claim that blocked chapte
 
 ## Live verification still required
 
-The local step is complete, not the overall lab. Owner-only `gw-policy-check.sh` and live Real checks remain pending. C4 needs its owner-mapped federated door, issuer/JWKS/audience and custodian setup. C5 needs enforced out-of-intent enforcement with a named door/key. C6-off needs observed non-secret Disabled/AI Guard configuration evidence to permit its console observation conclusion. C12 and C13 need owner-defined read-only console inventory operations. The separate C11 localhost sidecar hop claim remains unverified.
+The local step is complete, not the overall lab. Owner-only `gw-policy-check.sh` and live Real checks remain pending. The owner separately reported C4's matching PF token audience and tools/list 200; local proof remains stub-only. C5 needs enforced out-of-intent enforcement with a named door/key. C6-off needs observed non-secret Disabled/AI Guard configuration evidence to permit its console observation conclusion. C12 and C13 need owner-defined read-only console inventory operations. The separate C11 localhost sidecar hop claim remains unverified.
