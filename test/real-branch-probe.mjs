@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { DEFINITIONS, realChapter } from '../server/src/chapters/index.js';
 const id = process.env.AIC_BRANCH_PROBE;
-if (!DEFINITIONS.some((chapter) => chapter.id === id)) throw new Error('AIC_BRANCH_PROBE must name C1-C13.');
+if (!DEFINITIONS.some((chapter) => chapter.id === id)) throw new Error('AIC_BRANCH_PROBE must name C1-C14.');
 const domains = { gateway: 'gateway.control.test', pf: 'pf.identity.test', a2a: 'a2a.control.test', model: 'models.control.test', console: 'console.control.test' };
 const env = {
   PGC_GW_URL: `https://${domains.gateway}`,
@@ -17,6 +17,7 @@ const env = {
   PRL_LLM_GATEWAY_URL: `https://${domains.model}`, PRL_LLM_VIRTUAL_KEY: 'prl-secret', PRL_LLM_MODEL: 'meridian-pro',
   PSC_LLM_GATEWAY_URL: `https://${domains.model}`, PSC_LLM_VIRTUAL_KEY: 'psc-secret', PSC_LLM_MODEL: 'meridian-pro',
   POLARIS_LLM_BASE_URL: `https://${domains.model}/v1`, POLARIS_LLM_VIRTUAL_KEY: 'polaris-secret', POLARIS_LLM_MODEL: 'anthropic.Polaris.Model.Smart.Medium',
+  HMLAB_REAL_URL: `https://${domains.gateway}/opensearch-hitl2/mcp`, HMLAB_REAL_AGENT_KEY: 'hitl-secret',
 };
 const chapter = DEFINITIONS.find((entry) => entry.id === id);
 await assert.rejects(realChapter(id, chapter.prompt.text, { door: 'all' }, { env, fetchImpl: async () => { throw new Error('A removed chapter must not call its upstream.'); } }), (error) => {

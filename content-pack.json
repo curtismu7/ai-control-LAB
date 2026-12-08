@@ -19,10 +19,10 @@
     {"id": "pingair-fiction", "term": "Fictional PingAir scenario", "definition": "PingAir, the passenger, bookings and travel details are lab fiction. The assistant is scripted rather than an open-ended LLM agent."}
   ],
   "sources": [
-    {"id": "lab-spec", "title": "AI Control consolidated lab specification", "url": "https://example.invalid/ai-control/spec", "kind": "lab-specification", "use": "Defines the thirteen chapters, ownership boundaries, Real dependencies and evidence claims.", "status": "read", "checked": "2026-12-07"}
+    {"id": "lab-spec", "title": "AI Control consolidated lab specification", "url": "https://example.invalid/ai-control/spec", "kind": "lab-specification", "use": "Defines the fourteen chapters, ownership boundaries, Real dependencies and evidence claims.", "status": "read", "checked": "2026-12-07"}
   ],
   "cards": [
-    {"id": "one-day", "label": "One PingAir day, thirteen controls", "description": "Choose a verbatim travel-assistant prompt, then compare its decision across the five Evidence views.", "group": "try-it", "action": {"type": "route", "href": "/?full=1"}, "terms": ["consumer-run", "working-refusal"], "story": "S01"},
+    {"id": "one-day", "label": "One PingAir day, fourteen controls", "description": "Choose a verbatim travel-assistant prompt, then compare its decision across the five Evidence views.", "group": "try-it", "action": {"type": "route", "href": "/?full=1"}, "terms": ["consumer-run", "working-refusal"], "story": "S01"},
     {"id": "tool-identity", "label": "Tools, identity and intent", "description": "C1–C5 compare MCP doors, Cedar policy, a partner-agent hand-off, federated workload identity and declared intent.", "group": "concept", "action": {"type": "route", "href": "/?details=1"}, "terms": ["working-refusal", "real-boundary"], "story": "S02"},
     {"id": "content-model", "label": "Content and model boundaries", "description": "C6–C11 show AI Guard, detector actions, Model Armor, model access, semantic cache and the sidecar transport claim.", "group": "concept", "action": {"type": "route", "href": "/?details=1"}, "terms": ["working-refusal", "evidence-origin"], "story": "S03"},
     {"id": "deployment-discovery", "label": "Self-hosted and discovered agents", "description": "C12–C13 distinguish local handling from inferred network calls and audit-only discovery from explicit enforcement.", "group": "reference", "action": {"type": "route", "href": "/?details=1"}, "terms": ["real-boundary"], "story": "S04"},

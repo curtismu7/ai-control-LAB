@@ -1,15 +1,5 @@
 /* Lab-only content surfaces. Consumer views, header, agent and evidence use the kit CSS. */
 body { margin: 0; }
-/* The consumer wrapper is display:contents; its lab-owned main and the canonical frame are the actual layout boxes. */
-.aic-work [data-testid="agent-run"] { display: grid; grid-template-columns: var(--agent-w, clamp(340px, 30vw, 470px)) minmax(0, 1fr); }
-.aic-work [data-testid="agent-run"] .agentcol, .aic-work [data-testid="agent-run"] .evcol { width: auto; }
-.aic-work [data-testid="agent-run"] .agentcol { z-index: 1; }
-.aic-work [data-testid="agent-run"] .evcol { position: relative; z-index: 2; }
-.aic-work [data-testid="agent-run"] .agentcol-split { display: none; }
-@media (max-width: 899px) {
-  .aic-work [data-testid="agent-run"] { grid-template-columns: minmax(0, 1fr); }
-  .aic-work [data-testid="agent-run"] .agentcol, .aic-work [data-testid="agent-run"] .evcol { width: 100%; }
-}
 main { font-family: var(--font-family-base, sans-serif); }
 .aic-work { max-width: 2200px; width: 100%; margin-inline: auto; padding: var(--s-4); }
 .aic-settings { position: relative; }
@@ -20,11 +10,29 @@ main { font-family: var(--font-family-base, sans-serif); }
 .aic-settings__pop label { display: grid; gap: var(--s-1); font-size: var(--fs-sm); }
 .aic-settings__check { grid-template-columns: auto 1fr !important; align-items: center; }
 .aic-settings__close { position: absolute; inset-inline-end: var(--s-2); top: var(--s-1); padding: 0 var(--s-1); min-width: 28px; min-height: 28px; }
+/* Forward the kit's flex sizing through this display:contents observer wrapper (otherwise the collection has no principal box). */
+.aic-evidence-host { display: contents; }
+.aic-evidence-host > .evcol { flex: 999 1 360px; }
 .aic-evidence-lead { display: flex; align-items: baseline; gap: var(--s-3); flex-wrap: wrap; font-size: var(--fs-sm); }
 .aic-evidence-lead p { margin: 0; }
-.aic-settings + .wtt { max-height: min(40dvh, 470px); overflow-y: auto; padding-inline-end: var(--s-1); }
+.aic-hitl { margin-top: var(--s-3); padding: var(--s-3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); color: var(--text); min-width: 0; }
+.aic-hitl h3, .aic-hitl p, .aic-hitl dd, .aic-hitl li { overflow-wrap: anywhere; }
+.aic-hitl h3 { margin: var(--s-1) 0 var(--s-3); font-size: var(--fs-md, 1rem); }
+.aic-hitl p { margin: var(--s-2) 0; }
+.aic-hitl time { font-variant-numeric: tabular-nums; }
+.aic-hitl__people { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2); }
+.aic-hitl__people > div { min-width: 0; }
+.aic-hitl__people dt { color: var(--muted); font-size: var(--fs-sm); }
+.aic-hitl__people dd { margin: var(--s-1) 0 0; font-weight: 600; }
+.aic-hitl__refusals { margin: var(--s-2) 0; font-size: var(--fs-sm); }
+.aic-hitl__refusals ul { padding-inline-start: var(--s-4); }
+.aic-hitl__actions { display: flex; align-self: start; gap: var(--s-2); flex-wrap: wrap; margin-top: var(--s-3); }
+.aic-hitl__actions button { flex: 0 1 auto; min-width: 0; min-height: 44px; white-space: normal; overflow-wrap: normal; }
+.aic-hitl .notice { display: block; width: 100%; min-width: 0; line-height: 1.45; }
 .aic-mode-error { position: fixed; z-index: 200; top: 76px; inset-inline: var(--s-4); padding: var(--s-3); background: var(--surface); }
 @media (max-width: 600px) {
   .aic-work { padding: var(--s-2); }
   .aic-settings__pop { position: fixed; inset-inline: var(--s-4); top: 86px; width: auto; }
+  .aic-hitl__people { grid-template-columns: minmax(0, 1fr); }
+  .aic-hitl__actions { flex-direction: column; }
 }

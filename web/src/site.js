@@ -13,6 +13,7 @@ export const CHAPTER_PROMPTS = {
   c11: 'Send my OpenAI-format trip request through the localhost sidecar to Polaris, keeping the bridge hop in the trace.',
   c12: 'Show where the self-hosted AI Control gateway and agents handle my request. Which calls stay in my environment?',
   c13: 'Start with an audit-only policy for the travel tools discovered on my laptop. Do not block anything until I opt in.',
+  c14: 'Index itinerary ZRH-204 with SearchIndexTool. Keep it held until Jordan Lee approves separately, then let me retry it once.',
 };
 const PROMPTS = Object.entries(CHAPTER_PROMPTS).map(([id, text]) => ({ id, text, outcome: ['c5', 'c6', 'c7', 'c8', 'c13'].includes(id) ? 'narrowed' : ['c2', 'c4', 'c9', 'c10'].includes(id) ? 'refused' : 'allowed', title: id.toUpperCase() }));
 export default {
@@ -33,6 +34,6 @@ export default {
   ],
   trips: { title: 'Already planning Zürich?', blurb: 'Your agent can check that the action matches this itinerary’s declared intent.', cta: 'Check my itinerary', prompt: CHAPTER_PROMPTS.c5 },
   fine: 'A local, scripted demonstration. Travel details and outcomes are made up for this lab. No live tenant, model, gateway or source lab is contacted in Mock.',
-  story: { header: 'AI Control: one PingAir day', lead: 'One personal assistant. Thirteen clear boundaries. Follow the decisions behind a simulated travel request.' },
+  story: { header: 'AI Control: one PingAir day', lead: 'One personal assistant. Fourteen clear boundaries. Follow the decisions behind a simulated travel request.' },
 };
 export { PROMPTS };

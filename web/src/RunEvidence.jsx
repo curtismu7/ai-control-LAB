@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import RunObservability from './run-observability/RunObservability.jsx';
 import GatewayTrace from './gateway-trace/GatewayTrace.jsx';
+import { request } from './api.js';
 
 export default function RunEvidence({ run, source, enabled, runRecordOn = false }) {
   const [data, setData] = useState(null);
@@ -8,11 +9,10 @@ export default function RunEvidence({ run, source, enabled, runRecordOn = false 
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
-    if (!enabled) return () => { live = false; };
+    if (!enabled) { setData(null); setError(''); return () => { live = false; }; }
     setData(null); setError('');
     if (!run?.id) return () => { live = false; };
-    fetch(`/api/run/${encodeURIComponent(run.id)}/evidence`, { headers: { Accept: 'application/json' } })
-      .then(async (response) => { const body = await response.json(); if (!response.ok) throw new Error(body.message || 'The run evidence could not be loaded.'); return body; })
+    request(`/api/run/${encodeURIComponent(run.id)}/evidence`)
       .then((body) => {
         if (!live) return;
         if (body.source !== source || body.source !== body.record?.source) throw new Error('The run evidence belongs to another mode. Run the chapter again in the current mode.');
@@ -20,7 +20,7 @@ export default function RunEvidence({ run, source, enabled, runRecordOn = false 
       })
       .catch((err) => { if (live) { setData(null); setError(err.message); } });
     return () => { live = false; };
-  }, [run?.id, source, enabled, attempt]);
+  }, [run?.id, run?.endedAt, run?.hops?.length, run?.hold?.status, run?.runWarning, source, enabled, attempt]);
   if (!run?.id) return null;
   return <section className="aic-run-evidence" aria-label="Expanded run evidence" data-run-record={runRecordOn ? 'on' : 'off'}>
     {!enabled && <p>Optional gateway exchanges and layer observability load with the canonical Run record toggle above.</p>}

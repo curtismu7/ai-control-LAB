@@ -10,33 +10,38 @@ import ModeModal from './mode-modal/ModeModal.jsx';
 import { applyFontSize } from './top-menu/TopMenu.jsx';
 import JsonPane from './components/JsonPane.jsx';
 import RunEvidence from './RunEvidence.jsx';
+import { request, post } from './api.js';
+import C14Approval from './C14Approval.jsx';
 import { readView } from './story/StoryToggle.jsx';
-import { labPrefKey, readPref } from './evidence/lanes.js';
+import { loadChat, saveChat } from './agent-run/chatResume.js';
+function SharedRunRecord({ run, source, enabled }) {
+  return <RunEvidence run={run} source={source} enabled={enabled} runRecordOn={enabled} />;
+}
+
 import SITE, { PROMPTS } from './site.js';
 
 const LAB_ID = 'ai-control';
 const USER = 'alex.morgan';
 const MODE_LINES = {
-  mock: 'MOCK — all thirteen chapters, travel results, identities and controls are simulated. Nothing leaves this machine.',
+  mock: 'MOCK — all fourteen chapters, travel results, identities and controls are simulated. Nothing leaves this machine.',
   real: 'REAL — chapters with configured source-specific adapters call their named upstreams. Missing configuration stays disabled; never inferred from a Mock result.',
 };
 const newId = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
 const settingsFor = (chapter, all) => chapter === 'c1' ? { door: all.door || 'all' }
   : chapter === 'c6' ? { ai_guard: all.ai_guard || 'on' }
   : chapter === 'c7' ? { account_number_action: all.account_number_action || 'block' } : {};
-const request = async (path, options = {}) => {
-  const response = await fetch(path, { headers: { Accept: 'application/json', ...(options.body ? { 'Content-Type': 'application/json' } : {}) }, ...options });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.message || data.error || `The lab returned HTTP ${response.status}.`);
-  return data;
-};
-const post = (path, body = {}) => request(path, { method: 'POST', body: JSON.stringify(body) });
 const readChoice = (key, valid, fallback) => { try { const v = localStorage.getItem(key); return valid(v) ? v : fallback; } catch { return fallback; } };
-import { useConsumerView } from './agent-run/consumerView.js';
-
+const C14_KEY = 'ai-control.c14.turns';
+const C14_ID = /^[A-Za-z0-9._-]{1,64}$/;
+// Live turn ids are deliberately absent from the kit's slim storage. Pair in conversation order;
+// after reload the same positions get stable restored-N turn ids. Never re-index after a failed read.
+function c14History(retainedTurns, runIds) {
+  saveChat(LAB_ID, retainedTurns);
+  const count = loadChat(LAB_ID).filter((turn) => turn.ucId === 'c14').length;
+  return runIds.slice(-count).map((runId, index) => ({ runId, index }));
+}
 function Agent({ prompts, ask, panel, ...props }) {
-  const view = useConsumerView();
-  return <AgentColumn {...props} panel={panel} chips={view?.consumer ? null : { label: 'What to type · one PingAir day', tryNext: false, items: prompts.map((p) => ({ id: p.id, text: p.verbatim, title: `${p.id.toUpperCase()} ${p.title}`, onPick: () => ask(p.verbatim, p) })) }} />;
+  return <AgentColumn {...props} panel={panel} chips={{ label: 'What to type · one PingAir day', tryNext: false, items: prompts.map((p) => ({ id: p.id, text: p.verbatim, title: `${p.id.toUpperCase()} ${p.title}`, onPick: () => ask(p.verbatim, p) })) }} />;
 }
 
 function ChapterSettings({ chapter, source, settings, onChange, onRerun, busy = false, guardOff = false }) {
@@ -57,7 +62,7 @@ function ChapterSettings({ chapter, source, settings, onChange, onRerun, busy = 
       {c6 && <><label className="aic-settings__check"><input type="checkbox" aria-label="Enable AI Guard" checked={settings.ai_guard !== 'off'} disabled={realReadOnly} onChange={(e) => onChange({ ...settings, ai_guard: e.target.checked ? 'on' : 'off' })} />Enable AI Guard</label><p>When disabled, requests pass through uninspected. Not recommended.</p></>}
       {c7 && <label>Account-number action<select aria-label="Account-number action" disabled={realReadOnly} value={settings.account_number_action || 'block'} onChange={(e) => onChange({ ...settings, account_number_action: e.target.value })}><option value="block">Block</option><option value="redact">Redact</option><option value="mask">Mask</option><option value="report">Report / log</option></select></label>}
       {realReadOnly && <p role="note">Real is a read-only configuration observation. This control is editable in Mock only. Run the chapter again to inspect its current configuration.</p>}
-      {source === 'mock' && !realReadOnly && <button type="button" className="primary" data-testid="rerun-chapter" aria-disabled={busy ? 'true' : undefined} onClick={() => { if (!busy) { onRerun(); setOpen(false); } }}>Run with these settings</button>}
+      {source === 'mock' && !realReadOnly && <button type="button" className="aic-settings__run" data-testid="rerun-chapter" aria-disabled={busy ? 'true' : undefined} onClick={() => { if (!busy) { onRerun(); setOpen(false); } }}>Run with these settings</button>}
     </div>}
   </section>;
 }
@@ -70,22 +75,111 @@ export default function App() {
   const [turns, setTurns] = useState([]);
   const [runs, setRuns] = useState({});
   const [turnRuns, setTurnRuns] = useState({});
+  const turnRunsRef = useRef(turnRuns); turnRunsRef.current = turnRuns;
   const [activeRunId, setActiveRunId] = useState(null);
   const [currentChapter, setCurrentChapter] = useState('c1');
   const [settings, setSettings] = useState({ door: 'all', ai_guard: 'on', account_number_action: 'block' });
   const [busy, setBusy] = useState(false);
+  const [decisionBusy, setDecisionBusy] = useState(false);
+  const [decisionError, setDecisionError] = useState('');
+  const [restoreError, setRestoreError] = useState('');
   const [selected, setSelected] = useState(null);
   const [theme, setTheme] = useState(() => readChoice('ai-control.theme', (v) => ['auto', 'light', 'dark'].includes(v), 'auto'));
   const [fontSize, setFontSize] = useState(() => readChoice('ai-control.font', (v) => ['S', 'M', 'L'].includes(v), 'M'));
   const generation = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const turnsRef = useRef(turns); turnsRef.current = turns;
+  const retainedTurns = turns; // evaluate the kit's retention on the current, not previous-commit, turns
   const settingsRef = useRef(settings); settingsRef.current = settings;
   const mode = info?.source || null;
   const modeKnown = info !== null;
-  const [runRecordOn, setRunRecordOn] = useState(() => readPref(labPrefKey('cal.ev.record', LAB_ID), (value) => ['on', 'off'].includes(value), 'off') === 'on');
+  const [runRecordOn, setRunRecordOn] = useState(false);
+  const evidenceObserver = useRef(null);
+  // Observe the canonical control's public state, including its remembered initial state; its private preference stays kit-owned.
+  const evidenceRef = useCallback((root) => {
+    evidenceObserver.current?.disconnect();
+    if (!root || typeof MutationObserver === 'undefined') return;
+    const sync = () => setRunRecordOn(root.querySelector('[data-testid="toggle-run-record"]')?.getAttribute('aria-pressed') === 'true');
+    sync();
+    evidenceObserver.current = new MutationObserver(sync);
+    evidenceObserver.current.observe(root, { attributes: true, attributeFilter: ['aria-pressed'], childList: true, subtree: true });
+  }, []);
+  useEffect(() => () => evidenceObserver.current?.disconnect(), []);
   const chapterInfo = info?.realByChapter?.find((c) => c.id === currentChapter);
   const activeRun = activeRunId ? runs[activeRunId] : null;
   const chapter = activeRun ? info?.realByChapter?.find((c) => c.id === activeRun.chapter) : chapterInfo;
+  const restoredC14 = useRef(false);
+  const restoringC14 = useRef(true);
+
+  useChatResume({ labId: LAB_ID, turns, setTurns, mode, modeKnown, rebuild: useCallback((turn) => {
+    if (turn.ucId === 'c14') return;
+    const original = turnsRef.current.find((item) => item.id === turn.id);
+    execute(turn.ucId, turn.you, { existingId: turn.id, settings: settingsFor(turn.ucId, original?.settings || settingsRef.current) });
+  }, []) }); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (restoringC14.current) return;
+    try {
+      if (activeRun?.chapter === 'c14' && activeRun.id) sessionStorage.setItem('ai-control.c14.run', activeRun.id);
+      const ordered = turnsRef.current.filter((turn) => turn.ucId === 'c14').map((turn) => turnRuns[turn.id]).filter((id) => C14_ID.test(id || ''));
+      // Match the kit's retained conversation, including its 32 KB trimming, rather than an independent unbounded history.
+      const history = c14History(retainedTurns, ordered);
+      // Shared saveChat/loadChat apply the kit's same retention; no transcript turn is invented for active evidence.
+      sessionStorage.setItem(C14_KEY, JSON.stringify(history.map((link) => link.runId)));
+    } catch { /* in-memory only */ }
+  }, [activeRun?.id, activeRun?.chapter, turnRuns, turns, modeKnown, mode]);
+  useEffect(() => {
+    if (restoredC14.current || !modeKnown || !mode) return;
+    restoredC14.current = true;
+    let live = true;
+    const restoreGeneration = generation.current;
+    const current = () => live && generation.current === restoreGeneration;
+    let id = null;
+    try { id = sessionStorage.getItem('ai-control.c14.run'); } catch { restoringC14.current = false; return; }
+    if (!id || !/^[A-Za-z0-9._-]{1,64}$/.test(id)) { setRestoreError(''); restoringC14.current = false; return; }
+    setRestoreError('The saved C14 run is being restored; no action will be replayed.');
+    request(`/api/run/${encodeURIComponent(id)}/file`).then(async (run) => {
+      if (!current()) return;
+      if (run.chapter !== 'c14' || run.source !== mode) throw new Error('The saved C14 run is not available in this mode.');
+      let savedIds = [];
+      try { savedIds = JSON.parse(sessionStorage.getItem('ai-control.c14.turns') || '[]'); } catch { /* the active safe run id remains readable */ }
+      savedIds = [...new Set([...savedIds, run.id])].filter((item) => typeof item === 'string' && /^[A-Za-z0-9._-]{1,64}$/.test(item));
+      const currentTurns = turnsRef.current;
+      const pairs = c14History(currentTurns, savedIds);
+      // Requests keep their turn through failures and mode mismatches; retained IDs include unavailable runs.
+      const history = await Promise.all(pairs.map(async (pair) => ({ ...pair, saved: pair.runId === run.id ? run : await request(`/api/run/${encodeURIComponent(pair.runId)}/file`).catch(() => null) })));
+      if (!current()) return;
+      const links = history.filter((link) => link.saved?.chapter === 'c14' && link.saved.source === mode && link.saved.id === link.runId).map((link) => ({ ...link, run: link.saved, turnId: currentTurns.filter((item) => item.ucId === 'c14')[link.index]?.id })).filter((link) => link.turnId);
+      setRuns((old) => ({ ...old, ...Object.fromEntries(links.map((link) => [link.run.id, { ...link.run, ...(link.run.hold?.status && link.run.hold.status !== 'pending' ? { decisionResolved: true } : {}) }])) }));
+      setTurnRuns((old) => ({ ...old, ...Object.fromEntries(links.map((link) => [link.turnId, link.run.id])) }));
+      // Only safe run ids are saved. GET supplies actual recorded evidence; no held call ever automatically replays.
+      setTurns((old) => old.map((turn) => {
+        const link = links.find((item) => item.turnId === turn.id);
+        return link ? { ...turn, working: false, status: link.run.runWarning ? 'error' : 'done', text: link.run.runWarning ? `The chapter is incomplete: ${link.run.runWarning} Open Evidence to inspect the preserved earlier exchanges.` : link.run.text, outcome: link.run.decision?.outcome, steps: link.run.hops, governance: governanceOf(link.run.hops) } : turn;
+      }));
+      const latest = links.findLast((link) => link.run.id === run.id) || links.at(-1);
+      if (latest) { setActiveRunId(latest.run.id); setCurrentChapter('c14'); }
+      // Its chat turn may have been trimmed. The saved active run still restores read-only evidence, without inventing another transcript turn.
+      if (!links.some((link) => link.run.id === run.id)) {
+        setRuns((old) => ({ ...old, [run.id]: { ...run, ...(run.hold?.status && run.hold.status !== 'pending' ? { decisionResolved: true } : {}) } }));
+        setActiveRunId(run.id); setCurrentChapter('c14');
+      }
+      try {
+        const retained = [...new Set([...pairs.map((link) => link.runId), run.id])].filter((id) => C14_ID.test(id));
+        sessionStorage.setItem(C14_KEY, JSON.stringify(retained));
+      } catch { /* in-memory only */ }
+      setDecisionError(''); setRestoreError('');
+      if (run.runWarning) setModeError(`The run is incomplete. ${run.runWarning} Earlier refusals remain visible in Evidence.`);
+      restoringC14.current = false;
+    }).catch(() => {
+      if (!current()) return;
+      setDecisionError(''); setRestoreError('The saved C14 run is unavailable. No run, approval or action was replayed.');
+      try { sessionStorage.removeItem('ai-control.c14.run'); sessionStorage.removeItem('ai-control.c14.turns'); } catch { /* ignore storage */ }
+      restoringC14.current = false;
+    });
+    return () => { live = false; };
+  }, [modeKnown, mode]);
 
   useEffect(() => {
     let live = true;
@@ -110,11 +204,6 @@ export default function App() {
     try { localStorage.setItem('ai-control.font', fontSize); } catch { /* session-only */ }
   }, [fontSize]);
 
-  useChatResume({ labId: LAB_ID, turns, setTurns, mode, modeKnown, rebuild: useCallback((turn) => {
-    const original = turnsRef.current.find((item) => item.id === turn.id);
-    execute(turn.ucId, turn.you, { existingId: turn.id, settings: settingsFor(turn.ucId, original?.settings || settingsRef.current) });
-  }, []) }); // eslint-disable-line react-hooks/exhaustive-deps
-
   async function execute(id, text, { existingId = null, settings: chosenSettings = settings } = {}) {
     const localGeneration = generation.current;
     const turnId = existingId || newId();
@@ -126,7 +215,7 @@ export default function App() {
       // A Mock reload rebuilds exactly once in the pinned hook; no extra replay or run fetch is needed.
       const result = await post(`/api/run/${id}`, { prompt: text, settings: settingsFor(id, chosenSettings) });
       if (generation.current !== localGeneration) return;
-      setRuns((old) => ({ ...old, [result.id]: { ...result, fresh: true } }));
+      setRuns((old) => ({ ...old, [result.id]: { ...result, fresh: true, ...(result.chapter === 'c14' && result.hold?.status && result.hold.status !== 'pending' ? { decisionResolved: true } : {}) } }));
       setTurnRuns((old) => ({ ...old, [turnId]: result.id }));
       setActiveRunId(result.id);
       if (result.runWarning) setModeError(`The run is incomplete. ${result.runWarning} Earlier refusals remain visible in Evidence.`);
@@ -135,6 +224,41 @@ export default function App() {
       if (generation.current !== localGeneration) return;
       setTurns((old) => old.map((t) => t.id === turnId ? { ...t, working: false, status: 'error', text: `The chapter could not run: ${error.message}` } : t));
     } finally { if (generation.current === localGeneration) setBusy(false); }
+  }
+  function acceptHitlRun(run, turnId = null) {
+    const linkedTurn = turnId || Object.entries(turnRunsRef.current).find(([, runId]) => runId === run.id)?.[0];
+    setRuns((old) => ({ ...old, [run.id]: { ...run, ...(run.chapter === 'c14' && run.hold?.status && run.hold.status !== 'pending' ? { decisionResolved: true } : {}) } })); setActiveRunId(run.id); setSelected(null);
+    setDecisionError('');
+    if (run.runWarning) setModeError(`The run is incomplete. ${run.runWarning} Earlier refusals remain visible in Evidence.`);
+    if (linkedTurn) setTurns((old) => old.map((turn) => turn.id === linkedTurn ? { ...turn, working: false, status: run.runWarning ? 'error' : 'done', text: run.runWarning ? `The chapter is incomplete: ${run.runWarning} Open Evidence to inspect the preserved earlier exchanges.` : run.text, outcome: run.decision?.outcome, governance: governanceOf(run.hops), steps: run.hops } : turn));
+  }
+  async function decideC14(decision) {
+    if (decisionBusy || !activeRun?.hold || activeRun.source !== 'mock') return;
+    const localGeneration = generation.current;
+    const current = () => mounted.current && generation.current === localGeneration;
+    setDecisionBusy(true); setDecisionError('');
+    try {
+      const run = await post(`/api/run/${encodeURIComponent(activeRun.id)}/approval`, { decision, approver: 'jordan.lee', authLevel: 2 });
+      if (current()) acceptHitlRun(run);
+    } catch (error) {
+      if (!current()) return;
+      if (error.run) acceptHitlRun(error.run);
+      setDecisionError(error.reason || error.message);
+    } finally { if (current()) setDecisionBusy(false); }
+  }
+  async function retryC14(approvalId) {
+    if (decisionBusy || activeRun?.chapter !== 'c14') return;
+    const localGeneration = generation.current;
+    const current = () => mounted.current && generation.current === localGeneration;
+    setDecisionBusy(true); setDecisionError('');
+    try {
+      const run = await post('/api/run/c14', { prompt: PROMPTS.find((item) => item.id === 'c14').text, settings: {}, approvalId });
+      if (current()) acceptHitlRun(run);
+    } catch (error) {
+      if (!current()) return;
+      if (error.run) acceptHitlRun(error.run);
+      setDecisionError(error.reason || error.message);
+    } finally { if (current()) setDecisionBusy(false); }
   }
   async function ask(text, knownPrompt = null) {
     if (busy || !modeKnown) return;
@@ -148,31 +272,37 @@ export default function App() {
     if (hit) return execute(hit.id, hit.text);
     // Hostile, arbitrary and long text is not a hidden privileged request. No Mock network call or chapter run.
     const id = newId();
-    setTurns((old) => [...old, { id, you: text, status: 'nomatch', text: 'Choose one of the thirteen What to type prompts to see a named AI Control decision. I will not improvise a privileged action.' }]);
+    setTurns((old) => [...old, { id, you: text, status: 'nomatch', text: 'Choose one of the fourteen What to type prompts to see a named AI Control decision. I will not improvise a privileged action.' }]);
     setActiveRunId(null);
   }
-  const live = useRevealedHops({ hops: activeRun?.hops || [], runKey: activeRunId || '', animate: Boolean(activeRun?.fresh) });
+  // C14's original tool hold remains recorded, but a decision has answered it for reveal purposes. Later held retries still pause.
+  const revealHops = activeRun?.chapter === 'c14' && activeRun.decisionResolved
+    ? activeRun.hops.map((hop, index) => index === activeRun.hops.findIndex((item) => item.verdict === 'held') ? { ...hop, verdict: 'info' } : hop)
+    : activeRun?.hops || [];
+  const live = useRevealedHops({ hops: revealHops, runKey: activeRunId || '', animate: Boolean(activeRun?.fresh) });
   const working = busy || live.playing;
-  const visibleTurns = turns.map((t) => ({ ...t, working: t.working || (turnRuns[t.id] === activeRunId && live.playing) }));
+  const visibleTurns = turns.map((t) => ({ ...t, working: t.working || (turnRuns[t.id] === activeRunId && live.playing), ...(turnRuns[t.id] === activeRunId && activeRun?.chapter === 'c14' && (activeRun.hold?.status || decisionError || activeRun.hold?.refusals?.length) ? { extra: <C14Approval run={activeRun} busy={decisionBusy} error={decisionError} onDecision={decideC14} onRetry={retryC14} /> } : {}) }));
   const startOver = () => {
     if (visibleTurns.some((t) => t.working)) return;
     generation.current += 1;
-    setTurns([]); setRuns({}); setTurnRuns({}); setActiveRunId(null); setSelected(null);
+    setTurns([]); setRuns({}); setTurnRuns({}); setActiveRunId(null); setSelected(null); setDecisionBusy(false); setDecisionError(''); setRestoreError('');
+    try { sessionStorage.removeItem('ai-control.c14.run'); sessionStorage.removeItem('ai-control.c14.turns'); } catch { /* in-memory only */ }
   };
   const chooseMode = async (next) => {
     const previous = info;
     setModeError('');
     generation.current += 1;
-    setInfo(null); setBusy(false); setTurns([]); setRuns({}); setTurnRuns({}); setActiveRunId(null); setSelected(null);
+    setInfo(null); setBusy(false); setTurns([]); setRuns({}); setTurnRuns({}); setActiveRunId(null); setSelected(null); setDecisionBusy(false); setDecisionError(''); setRestoreError('');
+    try { sessionStorage.removeItem('ai-control.c14.run'); sessionStorage.removeItem('ai-control.c14.turns'); } catch { /* in-memory only */ }
     if (next !== 'mock') { try { localStorage.setItem(`${LAB_ID}.story.view`, 'demo'); } catch { /* retain no Real Story preference */ } }
     try { await post(`/api/mode?door=${encodeURIComponent(settingsFor('c1', settingsRef.current).door)}`, { source: next }); setInfo(await request(`/api/info?door=${encodeURIComponent(settingsFor('c1', settingsRef.current).door)}`)); }
     catch (error) { setInfo(previous); setModeError(error.message); }
   };
   const realHint = info?.realAvailable ? 'Real calls only the selected chapter’s configured upstream. Missing or blocked chapters return evidence, not a simulated success.' : `Real is not configured. Mock keeps working. Missing settings: ${(info?.realMissing || []).join(', ')}`;
-  // Run record preference and the pinned toggle stay in lock-step through native click and keyboard activation.
   const prompts = PROMPTS.map((p) => ({ ...p, verbatim: p.text }));
-  const evidence = <div onClickCapture={(event) => { const button = event.target.closest('[data-testid="toggle-run-record"]'); if (button) setRunRecordOn(button.getAttribute('aria-pressed') !== 'true'); }}><EvidenceColumn labId={LAB_ID} hops={activeRun?.hops || []} shown={live.shown} selected={selected} onSelect={(n) => setSelected(n)} onCloseDetail={() => setSelected(null)} decision={busy ? null : activeRun?.decision} started={Boolean(activeRun)} working={working} JsonView={JsonPane} runKey={activeRunId || ''} onReplay={live.replay} onSkip={live.skip} saveTurns={turns.filter((t) => turnRuns[t.id] === activeRunId)} stale={!busy && turns.length > 0 && !activeRun ? 'empty' : false}
-    lead={<div className="aic-evidence-lead">{activeRun && <p><strong>{activeRun.title}</strong> · {activeRun.control}</p>}{activeRun?.goDeeper && <a href={activeRun.goDeeper} target="_blank" rel="noreferrer">Go deeper: {chapter?.sourceLab || 'source lab'} ↗</a>}</div>}><RunEvidence run={activeRun} source={mode} enabled={runRecordOn} runRecordOn={runRecordOn} /></EvidenceColumn></div>;
+  // The shared control owns its preference; the adapter observes its public aria-pressed state on remount and activation.
+  const evidence = <div className="aic-evidence-host" ref={evidenceRef}><EvidenceColumn labId={LAB_ID} hops={activeRun?.hops || []} shown={live.shown} selected={selected} onSelect={(n) => setSelected(n)} onCloseDetail={() => setSelected(null)} decision={busy ? null : activeRun?.decision} started={Boolean(activeRun)} working={working} JsonView={JsonPane} runKey={activeRunId || ''} onReplay={live.replay} onSkip={live.skip} saveTurns={turns.filter((t) => turnRuns[t.id] === activeRunId)} stale={!busy && turns.length > 0 && !activeRun ? 'empty' : false}
+    lead={<div className="aic-evidence-lead">{activeRun && <p><strong>{activeRun.title}</strong> · {activeRun.control} · <span data-testid="active-run-id">Run {activeRun.id}</span></p>}{activeRun?.goDeeper && <a href={activeRun.goDeeper} target="_blank" rel="noreferrer">Go deeper: {chapter?.sourceLab || 'source lab'} ↗</a>}</div>}><SharedRunRecord run={activeRun} source={mode} enabled={runRecordOn} /></EvidenceColumn></div>;
   const agent = <Agent prompts={prompts} ask={ask} agent={{ initials: 'PA', name: 'Personal agent', actingFor: 'Alex Morgan' }} status={busy ? 'running' : activeRun?.decision?.outcome === 'DENY' ? 'refused' : 'ready'} now={nowOf(live)} turns={visibleTurns} live={live} scrollKey={turns.length}
     chips={{ label: 'What to type · one PingAir day', tryNext: false, items: prompts.map((p) => ({ id: p.id, text: p.verbatim, title: p.text, onPick: () => ask(p.verbatim, p) })) }}
     composer={{ kind: 'chat', onSubmit: ask, running: busy, maxLength: 10240, placeholder: 'Choose a chapter prompt or ask your travel assistant…' }} panel={<ChapterSettings chapter={{ id: currentChapter, title: info?.realByChapter?.find((c) => c.id === currentChapter)?.title || 'MCP: allow all, allow some, block' }} source={mode} guardOff={currentChapter === 'c6' && activeRun?.chapter === 'c6' && turns.some((turn) => turnRuns[turn.id] === activeRunId && turn.ucId === 'c6' && turn.settings?.ai_guard === 'off' && turn.status === 'done' && activeRun?.hops?.some((hop) => hop.kind === 'guard-check' && hop.response?.body?.action === 'uninspected'))} settings={settings} onChange={setSettings} busy={busy} onRerun={() => { const p = PROMPTS.find((item) => item.id === currentChapter); if (p) ask(p.text, p); }} />} />;
@@ -180,8 +310,8 @@ export default function App() {
     <ConsumerViews labId={LAB_ID} site={SITE} user={USER} prompts={prompts} busy={busy || !modeKnown} onAsk={ask} agent={agent}
       shellBar={{ brand: { mark: 'PA', name: 'AI Control · PingAir', href: '#' }, mode: { value: mode || 'mock', onChange: chooseMode, realAvailable: info?.realAvailable === true, realHint }, theme: { value: theme, onChange: setTheme }, fontSize: { value: fontSize, onChange: setFontSize }, onReset: () => { if (window.confirm('Reset the lab? This clears the conversation and its shown evidence.')) startOver(); }, version: `v${info?.version || '0.1.0'}` }}
       layoutProps={{ onStartOver: startOver, denyHeld: async () => false, heldAt: 'the configured AI Control product', evidence }}
-      details={(slot) => <main className="work page aic-work" id="main"><h1 className="sr-only">One PingAir day: agent and evidence</h1>{slot}</main>}
+      details={(slot) => <main className="page aic-work" id="main"><h1 className="sr-only">One PingAir day: agent and evidence</h1>{slot}</main>}
       story={mode === 'mock' ? { runHops: () => activeRun?.hops || [], held: false, answerHold: () => false, mode, modeKnown } : null}
-      overlays={<><ModeModal mode={mode} storageKey="aic-mode" lines={MODE_LINES} suppress={mode === 'mock' && storyOn} />{modeError && <p className="notice aic-mode-error" role="alert">{modeError}</p>}</>} />
+      overlays={<><ModeModal mode={mode} storageKey="aic-mode" lines={MODE_LINES} suppress={mode === 'mock' && storyOn} />{(modeError || restoreError) && <p className="notice aic-mode-error" role="alert">{modeError}{restoreError}</p>}</>} />
   </>;
 }

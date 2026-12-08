@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 const root = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
-const branches = [...Array(13)].map((_, i) => `c${i + 1}`);
+const branches = [...Array(14)].map((_, i) => `c${i + 1}`);
 const blocked = ['c4', 'c5', 'c12', 'c13'];
 const report = [];
 for (const id of branches) {
@@ -35,4 +35,4 @@ for (const id of branches) {
 }
 const path = join(tmpdir(), 'ai-control-real-branch-removal.json');
 await writeFile(path, JSON.stringify(report, null, 2));
-console.log(`Proof summary: ${path}; ${report.filter((entry) => entry.exit === 'FAIL (required)').length}/13 removed branches produced the required failure.`);
+console.log(`Proof summary: ${path}; ${report.filter((entry) => entry.exit === 'FAIL (required)').length}/14 removed branches produced the required failure.`);

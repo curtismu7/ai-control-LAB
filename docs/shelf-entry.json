@@ -2,7 +2,7 @@
   "id": "ai-control-lab",
   "name": "AI Control features: one PingAir day",
   "kind": "Demo",
-  "description": "One consumer-first PingAir assistant demonstrates thirteen tool, identity, policy, content and model controls. Mock is offline; owner-configured Real uses named upstreams and never falls back silently.",
+  "description": "One consumer-first PingAir assistant demonstrates fourteen tool, identity, policy, content, human-approval and model controls. Mock is offline; owner-configured Real uses named upstreams and never falls back silently.",
   "url": "http://localhost:7854",
   "healthPath": "/api/health",
   "composeFile": "ai-control-LAB/docker-compose.yml",

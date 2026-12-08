@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { DEFINITIONS } from './definitions.js';
 
 const b64 = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -16,7 +17,7 @@ function chapterOutput(id, settings = {}) {
     const denied = verdict === 'deny';
     hops.push({ n, kind, title, label: title, from, to, verdict, source: 'mock', mock: true, traceparent: trace(n),
       request: { method: 'POST', url: `https://${to}.mock.invalid/${kind}`, headers: { traceparent: trace(n) }, body: request },
-      response: { status: denied ? 403 : 200, headers: {}, body: response }, narrative, fact: denied ? 'refused before the next call' : verdict === 'skip' ? 'not called' : 'synthetic result recorded', spec: { why: narrative, mandate: 'The evidence shows the control boundary and the actual synthetic outcome. An expected refusal is a working control, not a failed demo.', failure: 'Treating a request that returned HTTP 200 as proof that a policy allowed or inspected the operation.' } });
+      response: { status: denied || verdict === 'held' ? 403 : 200, headers: {}, body: response }, narrative, fact: denied ? 'refused before the next call' : verdict === 'skip' ? 'not called' : 'synthetic result recorded', spec: { why: narrative, mandate: 'The evidence shows the control boundary and the actual synthetic outcome. An expected refusal is a working control, not a failed demo.', failure: 'Treating a request that returned HTTP 200 as proof that a policy allowed or inspected the operation.' } });
   };
   const note = (title, narrative, body = {}) => add('agent-note', title, 'agent', 'agent', {}, body, narrative);
   const decision = (outcome, text) => ({ outcome, text });
@@ -172,6 +173,18 @@ function chapterOutput(id, settings = {}) {
       add('audit-opt-in', 'Scoped enforcement requires an explicit choice', 'registry', 'agent', { choiceRequired: true, scope: ['flight-search'] }, { enforcement: 'off until opt-in', default: 'audit', selectedScope: [], interfaceChangeRequired: true }, 'This chapter rotates only declared policy for the discovered personal agent; it does not create unrelated MCP floors or generic timeout controls.');
       note('Start safe', 'Audit first; opt in to a narrow, declared policy later. Discovery alone never blocks a call.');
       return { chapter: id, title: definition.title, text: 'The personal agent starts in audit-only mode: tools are observed, nothing is blocked, with no opt-in without a click. No unrelated MCP floor is added.', hops, decision: decision('PERMIT', 'Audit-only discovery: no tool was blocked.'), control: 'Personal Agents · audit first, explicit opt-in', goDeeper: definition.goDeeper };
+    }
+    case 'c14': {
+      const createdAt = settings.now || new Date().toISOString();
+      const expiresAt = new Date(Date.parse(createdAt) + Number(settings.holdTtlMs || 120_000)).toISOString();
+      const hold = { id: `apr-${randomUUID()}`, action: 'SearchIndexTool for ZRH-204', status: 'pending', createdAt, expiresAt,
+        requester: { id: 'alex.morgan', label: 'Alex Morgan' },
+        approver: { id: 'jordan.lee', label: 'Jordan Lee', eligible: true, minAuthLevel: 2 }, refusals: [] };
+      add('agent-key-check', 'Verify the registered calling agent', 'agent', 'privilege', { agent: 'pingair-travel-assistant', key: '[redacted]' }, { verified: true }, 'The synthetic calling agent identity is checked before the hold; its key remains server-side.');
+      add('policy-check', 'Apply the human-approval requirement', 'gateway', 'privilege', { action: hold.action, approvalRole: 'travel-approver', minAuthLevel: 2 }, { decision: 'HOLD', approver: hold.approver.label, expiresAt }, 'The named write requires a separate eligible human; Alex Morgan cannot approve his own request.');
+      add('tool-held', 'Hold SearchIndexTool for human approval', 'gateway', 'mcp', { method: 'tools/call', name: 'SearchIndexTool', index: 'itineraries', id: 'ZRH-204' }, { pending_approval: true, instruction_id: hold.id, expires_at: expiresAt }, 'The synthetic indexed operation stays held; no tool execution or automatic replay occurs.', 'held');
+      add('slack-approval', 'Store an in-process Slack approval message', 'privilege', 'slack', { messageRef: `msg-${hold.id}`, channelRef: 'dm-jordan-lee', approvalRef: hold.id, expiresAt }, { messageRef: `msg-${hold.id}`, channelRef: 'dm-jordan-lee', deliveredExternally: false, outboundSentByLab: false }, 'Only a local Slack-shaped message reference is stored. No Slack or external delivery occurs.', 'info');
+      return { chapter: id, title: definition.title, text: `SearchIndexTool for ZRH-204 is held for Jordan Lee. The hold expires at ${expiresAt}; Alex Morgan cannot self-approve it.`, hops, hold, decision: decision('HOLD', 'Jordan Lee must approve separately before one explicit retry.'), control: 'Human approval for SearchIndexTool · single use', goDeeper: definition.goDeeper };
     }
     default: throw Object.assign(new Error('Unknown chapter.'), { status: 404, code: 'unknown_chapter' });
   }

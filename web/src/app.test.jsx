@@ -3,6 +3,16 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import App from './App.jsx';
 import SITE, { PROMPTS } from './site.js';
 
+const C14_RUN = {
+  id: 'run-c14', chapter: 'c14', source: 'mock', decision: { outcome: 'HOLD', text: 'The transfer is held for Jordan Lee until 12:05.' },
+  text: 'The transfer is held for Jordan Lee until 12:05.', control: 'Human approval for an indexed transfer', goDeeper: 'https://local.ping-devops.com:8443/ai-policies/',
+  hold: { id: 'apr-c14', action: 'SearchIndexTool for ZRH-204', status: 'pending', expiresAt: '2026-12-07T14:05:00.000Z', requester: { id: 'alex.morgan', label: 'Alex Morgan' }, approver: { id: 'jordan.lee', label: 'Jordan Lee', eligible: true, minAuthLevel: 2 }, refusals: [] },
+  hops: [
+    { n: 1, kind: 'tool-held', title: 'Hold SearchIndexTool', from: 'gateway', to: 'mcp', verdict: 'held', mock: true, request: {}, response: { status: 403, body: { pending_approval: true } } },
+    { n: 2, kind: 'slack-approval', title: 'Store an in-process Slack approval message', from: 'privilege', to: 'slack', verdict: 'info', mock: true, request: {}, response: { status: 200, body: { deliveredExternally: false } } },
+  ],
+};
+const C14_RUN_APPROVED = { ...C14_RUN, decision: { outcome: 'PERMIT', text: 'The retry completed once.' }, text: 'The retry completed once.', hold: { ...C14_RUN.hold, status: 'consumed' }, hops: [...C14_RUN.hops, { n: 3, kind: 'tool-dispatched', title: 'Serve the approved retry', from: 'gateway', to: 'mcp', verdict: 'ok', mock: true, request: {}, response: { status: 200, body: { indexed: true } } }] };
 const RUN = {
   id: 'run-1', chapter: 'c1', source: 'mock',
   text: 'The full door permitted the synthetic booking.',
@@ -16,18 +26,36 @@ const RUN = {
 const info = (real = false) => ({ source: real ? 'real' : 'mock', realAvailable: true, realMissing: [], version: '0.1.0',
   realByChapter: PROMPTS.map(({ id }) => ({ id, title: id.toUpperCase(), realAvailable: !['c4', 'c5', 'c12', 'c13'].includes(id), realMissing: ['C4_SETTING'], realObject: `lab-${id}`, goDeeper: `https://local.ping-devops.com:8443/${id}-lab/` })) });
 
-function installFetch({ real = false } = {}) {
+function installFetch({ real = false, doorAvailability = false, multipleC14 = false } = {}) {
   const calls = [];
+  let storedC14 = null; let c14Serial = 0; const c14Runs = new Map();
   globalThis.fetch = vi.fn(async (url, init = {}) => {
-    const path = String(url); const body = init.body ? JSON.parse(init.body) : null;
-    calls.push({ path, method: init.method || 'GET', body });
+    const path = String(url); const route = path.split('?')[0]; const body = init.body ? JSON.parse(init.body) : null;
+    calls.push({ path, method: init.method || 'GET', body, workspace: new Headers(init.headers).get('x-workspace-id') });
     let data; let status = 200;
-    if (path === '/api/info') data = info(real);
-    else if (path === '/api/mode') data = { source: body.source };
-    else if (path.startsWith('/api/run/')) data = { ...RUN, source: real ? 'real' : 'mock', chapter: path.split('/').at(-1), settings: body.settings, goDeeper: info(real).realByChapter.find((c) => c.id === path.split('/').at(-1)).goDeeper };
+    if (route === '/api/info') {
+      const door = new URL(path, 'http://lab.test').searchParams.get('door');
+      data = { ...info(real), realByChapter: info(real).realByChapter.map((chapter) => doorAvailability && chapter.id === 'c1' ? { ...chapter, realAvailable: door !== 'limited', realMissing: door === 'limited' ? ['PGC_GW_KEY_LAB_AICONTROL_LIMITED'] : [] } : chapter) };
+    }
+    else if (route === '/api/mode') data = { source: body.source };
+    else if (route.endsWith('/evidence')) { data = new Headers(init.headers).has('x-workspace-id') ? { source: real ? 'real' : 'mock', trace: [], record: { source: real ? 'real' : 'mock', runId: 'run-1', rows: [], coverage: {}, reasons: {}, partial: {}, summary: {}, window: { from: '2026-12-07T10:00:00Z', to: '2026-12-07T10:00:01Z' }, excerpt: true } } : { error: 'run_not_found', message: 'No such run in this workspace and mode.' }; if (!new Headers(init.headers).has('x-workspace-id')) status = 404; }
+    else if (route.endsWith('/file') && multipleC14) { data = c14Runs.get(route.split('/').at(-2)) || { error: 'not_found' }; if (data.error) status = 404; }
+    else if (route === `/api/run/${C14_RUN.id}/file`) data = storedC14 || C14_RUN;
+    else if (route === '/api/run/c14' && body.approvalId) data = storedC14 = C14_RUN_APPROVED;
+    else if (route === '/api/run/c14' && multipleC14) {
+      c14Serial += 1; data = { ...C14_RUN, id: `run-c14-${c14Serial}`, text: `Held reply ${c14Serial}.` }; c14Runs.set(data.id, data); storedC14 = data;
+    }
+    else if (route === '/api/run/c14') data = storedC14 = C14_RUN;
+    else if (multipleC14 && /^\/api\/run\/run-c14-\d+\/approval$/.test(route)) {
+      const id = route.split('/').at(-2); const original = c14Runs.get(id);
+      data = body.decision === 'deny' ? { ...original, decision: { outcome: 'DENY', text: 'First conversation denied.' }, text: 'First conversation denied.', hold: { ...original.hold, status: 'denied' } } : { ...original, hold: { ...original.hold, status: 'approved' } };
+      c14Runs.set(id, data); storedC14 = data;
+    }
+    else if (route === `/api/run/${C14_RUN.id}/approval`) data = storedC14 = body.decision === 'deny' ? { ...C14_RUN, decision: { outcome: 'DENY', text: 'Jordan denied this transfer.' }, text: 'Jordan denied this transfer.', hold: { ...C14_RUN.hold, status: 'denied' }, hops: [...C14_RUN.hops, { n: 3, kind: 'hitl-receipt', title: 'Jordan denied the action', verdict: 'deny', response: { status: 200, body: { approvalRef: C14_RUN.hold.id } } }] } : { ...C14_RUN, decision: { outcome: 'HOLD', text: 'Jordan approved; retry once to use this grant.' }, text: 'Jordan approved; retry once to use this grant.', hold: { ...C14_RUN.hold, status: 'approved' }, hops: [...C14_RUN.hops, { n: 3, kind: 'hitl-receipt', title: 'Jordan approved the action', verdict: 'ok', response: { status: 200, body: { approvalRef: C14_RUN.hold.id } } }] };
+    else if (route.startsWith('/api/run/')) data = { ...RUN, source: real ? 'real' : 'mock', chapter: route.split('/').at(-1), settings: body.settings, goDeeper: info(real).realByChapter.find((c) => c.id === route.split('/').at(-1)).goDeeper, ...(route === '/api/run/c6' && body.settings.ai_guard === 'off' ? { hops: [{ n: 1, kind: 'guard-check', title: 'AI Guard off', from: 'gateway', to: 'privilege', response: { status: 200, body: { action: 'uninspected' } } }] } : {}) };
     else if (path === '/api/story') data = {};
     else data = { chapters: [], cleared: true, reset: true };
-    return { ok: status === 200, status, json: async () => data };
+    return { ok: status >= 200 && status < 300, status, json: async () => data };
   });
   return calls;
 }
@@ -47,7 +75,33 @@ async function submit(prompt) {
 }
 async function run(prompt = PROMPTS[0].text) {
   await submit(prompt);
-  await waitFor(() => expect(screen.getAllByText(RUN.text).length).toBeGreaterThan(0));
+  await waitFor(() => expect(screen.queryByRole('status', { name: 'Working on it…' })).not.toBeInTheDocument());
+  await waitFor(() => expect(document.querySelectorAll('.turn__answer').length).toBeGreaterThan(0));
+}
+
+function installDelayedC14Mutation(kind, { failure = false } = {}) {
+  const real = kind === 'retry';
+  installFetch({ real });
+  const upstream = globalThis.fetch.getMockImplementation();
+  let release;
+  let selectedReal = real;
+  const result = kind === 'decision'
+    ? { ...C14_RUN, text: 'Late decision response.', decision: { outcome: 'HOLD', text: 'Late decision response.' }, hold: { ...C14_RUN.hold, status: 'approved' } }
+    : { ...C14_RUN_APPROVED, source: 'real', text: 'Late retry response.', decision: { outcome: 'PERMIT', text: 'Late retry response.' } };
+  globalThis.fetch.mockImplementation(async (url, init = {}) => {
+    const route = String(url).split('?')[0];
+    const body = init.body ? JSON.parse(init.body) : null;
+    const delayed = kind === 'decision' ? route === `/api/run/${C14_RUN.id}/approval` : route === '/api/run/c14' && body?.approvalId;
+    if (delayed) return new Promise((resolve) => {
+      release = () => resolve({ ok: !failure, status: failure ? 503 : 200, json: async () => failure ? { message: 'Late C14 mutation failed.', reason: 'Late C14 mutation failed.', run: result } : result });
+    });
+    const response = await upstream(url, init);
+    if (route === '/api/mode') selectedReal = body.source === 'real';
+    if (route === '/api/info') return { ...response, json: async () => ({ ...await response.json(), source: selectedReal ? 'real' : 'mock' }) };
+    if (kind === 'retry' && route === '/api/run/c14') return { ...response, json: async () => ({ ...await response.json(), source: 'real', hold: { ...C14_RUN.hold, requester: null, approver: null, retryable: true } }) };
+    return response;
+  });
+  return { requested: () => typeof release === 'function', release: () => release() };
 }
 
 describe('AI Control consumer application', () => {
@@ -58,16 +112,19 @@ describe('AI Control consumer application', () => {
     const calls = installFetch();
     render(<App />);
     await ready();
-    expect(screen.queryByTestId('wtt')).not.toBeInTheDocument();
+    expect(document.querySelectorAll('.wtt__chip')).toHaveLength(14);
     expect(screen.getAllByTestId(/^ca-chip-/)).toHaveLength(3);
     await run();
-    expect(screen.queryByTestId('wtt')).not.toBeInTheDocument();
+    expect(document.querySelectorAll('.wtt__chip')).toHaveLength(14);
     expect(calls.filter((c) => /^\/api\/run\/c\d+$/.test(c.path)).map((c) => ({ path: c.path, body: c.body.prompt }))).toEqual([{ path: '/api/run/c1', body: PROMPTS[0].text }]);
     fireEvent.click(screen.getByTestId('site-expand'));
     expect(screen.queryByTestId('evidence-column')).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('extra-view-switch'));
     expect(await screen.findByTestId('evidence-column')).toBeInTheDocument();
-    expect(screen.getByTestId('wtt').querySelectorAll('button')).toHaveLength(13);
+    expect(document.querySelectorAll('.wtt__chip')).toHaveLength(14);
+    expect(document.querySelectorAll('.agentcol__dock')).toHaveLength(1);
+    expect(screen.getByTestId('evidence-column').parentElement).toHaveClass('aic-evidence-host');
+    expect(screen.getByTestId('evidence-column').parentElement.parentElement).toHaveAttribute('data-testid', 'agent-run');
     expect(screen.getByText(RUN.text)).toBeInTheDocument();
     for (const id of ['sequence', 'reel', 'topology', 'tokens', 'flow']) {
       fireEvent.click(screen.getByTestId(`evtab-${id}`));
@@ -75,7 +132,21 @@ describe('AI Control consumer application', () => {
     }
     expect(screen.queryByTestId('toggle-run-record')).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByRole('link', { name: /Go deeper/ })).toHaveAttribute('href', 'https://local.ping-devops.com:8443/c1-lab/');
+    expect(calls.filter((c) => c.path === '/api/run/run-1/evidence')).toHaveLength(0);
     expect(calls.filter((c) => /^\/api\/run\/c\d+$/.test(c.path))).toHaveLength(1);
+    expect(screen.queryByTestId('run-evidence')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('toggle-run-record'));
+    expect(await screen.findByTestId('run-record')).toBeInTheDocument();
+    expect(await screen.findByTestId('run-evidence')).toBeInTheDocument();
+    expect(calls.filter((c) => c.path === '/api/run/run-1/evidence')).toHaveLength(1);
+    expect(calls.filter((c) => c.path.endsWith('/evidence')).every((call) => call.workspace === window.sessionStorage.getItem('ai-control.workspace'))).toBe(true);
+    fireEvent.click(screen.getByTestId('toggle-run-record'));
+    expect(screen.queryByTestId('run-record')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId('run-evidence')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('toggle-run-record'));
+    expect(await screen.findByTestId('run-record')).toBeInTheDocument();
+    expect(await screen.findByTestId('run-evidence')).toBeInTheDocument();
+    expect(calls.filter((c) => c.path === '/api/run/run-1/evidence')).toHaveLength(2);
   });
 
   test('C1 door comparison, C6 guard and C7 detector settings send only their supported controls', async () => {
@@ -96,6 +167,12 @@ describe('AI Control consumer application', () => {
     const guard = screen.getByLabelText('Enable AI Guard');
     fireEvent.click(guard); fireEvent.click(screen.getByTestId('rerun-chapter'));
     await waitFor(() => expect(calls.filter((c) => /^\/api\/run\/c\d+$/.test(c.path)).at(-1).body.settings).toEqual({ ai_guard: 'off' }));
+    expect(screen.getByTestId('c6-guard-warning')).toHaveTextContent('AI Guard prompt inspection · off. When disabled, requests pass through uninspected. Not recommended.');
+    await run(PROMPTS[5].text);
+    fireEvent.click(screen.getByTestId('chapter-settings'));
+    fireEvent.click(screen.getByLabelText('Enable AI Guard'));
+    fireEvent.click(screen.getByTestId('rerun-chapter'));
+    await waitFor(() => expect(screen.queryByTestId('c6-guard-warning')).not.toBeInTheDocument());
     await run(PROMPTS[6].text);
     fireEvent.click(screen.getByTestId('chapter-settings'));
     const select = screen.getByLabelText('Account-number action');
@@ -104,6 +181,39 @@ describe('AI Control consumer application', () => {
     fireEvent.click(screen.getByTestId('rerun-chapter'));
     await waitFor(() => expect(calls.filter((c) => /^\/api\/run\/c\d+$/.test(c.path)).at(-1).body.settings).toEqual({ account_number_action: 'redact' }));
     expect(screen.queryByRole('link', { name: /Go deeper/ })).not.toBeInTheDocument();
+  });
+
+  test('C1 door changes refresh the selected door’s Real availability before prompting', async () => {
+    const calls = installFetch({ real: true, doorAvailability: true });
+    render(<App />); await realReady();
+    await run();
+    expect(calls.filter((c) => c.path === '/api/run/c1')).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('chapter-settings'));
+    fireEvent.change(screen.getByLabelText('MCP door'), { target: { value: 'limited' } });
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/info?door=limited')).toBe(true));
+    await submit(PROMPTS[0].text);
+    expect(await screen.findByText(/Real is unavailable for C1/)).toHaveTextContent('PGC_GW_KEY_LAB_AICONTROL_LIMITED');
+    expect(calls.filter((c) => c.path === '/api/run/c1')).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText('MCP door'), { target: { value: 'full' } });
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/info?door=full')).toBe(true));
+    await run(PROMPTS[0].text);
+    expect(calls.filter((c) => c.path === '/api/run/c1')).toHaveLength(2);
+  });
+
+  test('Story suppresses only the duplicate mode notice, and a remembered Story never opens in Real', async () => {
+    installFetch();
+    window.localStorage.setItem('ai-control.story.view', 'story');
+    const page = render(<App />);
+    await ready();
+    expect(document.querySelector('.mode-modal')).toBeNull();
+    act(() => { window.dispatchEvent(new CustomEvent('story:view', { detail: { on: false } })); });
+    expect(screen.getByTestId('mode-modal')).toBeInTheDocument();
+    page.unmount();
+    installFetch({ real: true });
+    window.localStorage.setItem('ai-control.story.view', 'story');
+    render(<App />); await realReady();
+    expect(window.localStorage.getItem('ai-control.story.view')).toBe('demo');
+    expect(screen.queryByTestId('story-toggle-story')).not.toBeInTheDocument();
   });
 
   test('real mode disables Story and keeps the Real state, never replacing it with Mock', async () => {
@@ -136,12 +246,474 @@ describe('AI Control consumer application', () => {
     expect(calls.filter((c) => /^\/api\/run\/c\d+$/.test(c.path))).toHaveLength(1);
   });
 
+  test('browser keeps one workspace header across create, decision, retry and read-only restoration', async () => {
+    const calls = installFetch();
+    const page = render(<App />); await ready(); await run(PROMPTS.at(-1).text);
+    fireEvent.click(screen.getByTestId('c14-approve'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry approved action once' }));
+    await screen.findByText('The retry completed once.');
+    page.unmount(); render(<App />); await ready();
+    expect(calls.every((call) => call.workspace === window.sessionStorage.getItem('ai-control.workspace'))).toBe(true);
+    expect(calls.find((call) => call.path.endsWith('/file'))?.workspace).toBe(calls[0].workspace);
+  });
+
+  test('a remembered-on Run record toggle and its evidence agree immediately after remount', async () => {
+    const calls = installFetch();
+    const page = render(<App />); await ready(); await run();
+    fireEvent.click(screen.getByTestId('site-expand')); fireEvent.click(screen.getByTestId('extra-view-switch'));
+    fireEvent.click(screen.getByTestId('toggle-run-record'));
+    expect(await screen.findByTestId('run-evidence')).toBeInTheDocument();
+    expect(calls.filter((call) => call.path === '/api/run/run-1/evidence')).toHaveLength(1);
+    page.unmount(); render(<App />);
+    await waitFor(() => expect(screen.getByTestId('toggle-run-record')).toHaveAttribute('aria-pressed', 'true'));
+    expect(await screen.findByTestId('run-evidence')).toBeInTheDocument();
+    expect(screen.getByTestId('toggle-run-record')).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(calls.filter((call) => call.path === '/api/run/run-1/evidence')).toHaveLength(2));
+    expect(calls.filter((call) => /^\/api\/run\/c\d+$/.test(call.path))).toHaveLength(2); // one original run and the ordinary Mock rebuild only
+  });
+
+  test('C14 restoration updates only its linked turn, not another C14 conversation', async () => {
+    installFetch({ multipleC14: true });
+    const page = render(<App />); await ready();
+    await run(PROMPTS.at(-1).text);
+    const firstCard = await screen.findByTestId('c14-approval');
+    const firstDecision = within(firstCard).getByTestId('c14-deny'); fireEvent.click(firstDecision);
+    await screen.findByText('First conversation denied.');
+    await run(PROMPTS.at(-1).text);
+    expect(screen.getByText('First conversation denied.')).toBeInTheDocument(); expect(screen.getByText('Held reply 2.')).toBeInTheDocument();
+    page.unmount(); render(<App />); await ready();
+    await waitFor(() => expect(screen.getAllByTestId('turn-answer-text').map((el) => el.textContent)).toEqual(['First conversation denied.', 'Held reply 2.']));
+    expect(await screen.findByTestId('c14-approval')).toHaveTextContent('SearchIndexTool');
+    expect(screen.getByText('First conversation denied.')).toBeInTheDocument();
+    const writes = globalThis.fetch.mock.calls.filter(([url, init]) => /^\/api\/run\/(?:c14$|run-c14-\d+\/approval$)/.test(String(url)) && (init?.method || 'GET') !== 'GET');
+    expect(writes).toHaveLength(3); // two initial explicit runs plus the initial denial, nothing on reload
+  });
+
+  test('C14 keeps one run and one hold through views, allows a separate approver and one explicit retry', async () => {
+    const calls = installFetch();
+    render(<App />); await ready();
+    await run(PROMPTS.at(-1).text);
+    expect(await screen.findByTestId('c14-approval')).toHaveTextContent('Jordan Lee');
+    expect(screen.getByTestId('c14-approval')).toHaveTextContent('Alex Morgan');
+    expect(screen.getByTestId('c14-approval')).toHaveTextContent('Requester');
+    expect(screen.getByTestId('c14-approval')).toHaveTextContent('Approver');
+    expect(screen.getByTestId('c14-approval')).toHaveTextContent('SearchIndexTool for ZRH-204');
+    expect(calls.filter((c) => c.path === '/api/run/c14')).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('site-expand'));
+    expect(screen.getByTestId('c14-approval')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('extra-view-switch'));
+    expect(screen.getByTestId('c14-approval')).toBeInTheDocument();
+    expect(screen.getByTestId('evidence-column')).toHaveTextContent('run-c14');
+    // The pinned kit dock scrolls all fourteen chips while keeping the held-turn controls usable.
+    expect(document.querySelectorAll('.wtt__list .wtt__chip')).toHaveLength(14);
+    expect(document.querySelectorAll('.agentcol__dock')).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('c14-approve'));
+    expect(await screen.findByRole('button', { name: 'Retry approved action once' })).toBeInTheDocument();
+    expect(calls.filter((c) => c.path.endsWith('/approval')).map((c) => c.body)).toEqual([{ decision: 'approve', approver: 'jordan.lee', authLevel: 2 }]);
+    expect(calls.filter((c) => c.path === '/api/run/c14')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry approved action once' }));
+    expect(await screen.findByTestId('c14-approval')).toHaveTextContent('Single-use approval consumed');
+    expect(screen.getByTestId('c14-approval')).toHaveTextContent('No further retry is available');
+    expect(screen.queryByTestId('c14-approve')).not.toBeInTheDocument();
+    expect(screen.getByTestId('turn-answer-text')).toHaveTextContent('The retry completed once.');
+    expect(calls.filter((c) => c.path === '/api/run/c14')).toHaveLength(2);
+    expect(calls.at(-1).body.approvalId).toBe('apr-c14');
+    expect(calls.filter((c) => c.path.endsWith('/approval'))).toHaveLength(1);
+  });
+
+  test('C14 failed Real retry stays visibly errored and loads the same workspace evidence', async () => {
+    const calls = installFetch({ real: true });
+    const upstream = globalThis.fetch.getMockImplementation();
+    globalThis.fetch.mockImplementation(async (url, init = {}) => {
+      if (String(url) === '/api/run/run-c14/approval') throw new Error('Real decisions belong to the external channel.');
+      if (String(url) === '/api/run/c14') {
+        if (!init.body || !JSON.parse(init.body).approvalId) return { ok: true, status: 200, json: async () => ({ ...C14_RUN, source: 'real', hold: { ...C14_RUN.hold, requester: null, approver: null, retryable: true } }) };
+        return { ok: true, status: 200, json: async () => ({ ...C14_RUN, source: 'real', runWarning: 'The retry gateway could not be reached.', decision: { outcome: 'ERROR', text: 'Earlier exchanges are preserved.' }, text: 'Earlier exchanges are preserved.', hold: { ...C14_RUN.hold, requester: null, approver: null, status: 'consumed', retryable: false } }) };
+      }
+      return upstream(url, init);
+    });
+    render(<App />); await realReady(); await run(PROMPTS.at(-1).text);
+    fireEvent.click(await screen.findByTestId('c14-retry'));
+    await waitFor(() => expect(screen.getByTestId('turn-answer-text')).toHaveTextContent('The chapter is incomplete: The retry gateway could not be reached.'));
+    expect(screen.getByRole('alert')).toHaveTextContent('The run is incomplete. The retry gateway could not be reached.');
+    expect(screen.getByTestId('c14-approval')).toHaveTextContent('Single-use approval consumed');
+    expect(globalThis.fetch.mock.calls.filter(([url, init]) => url === '/api/run/c14' && JSON.parse(init.body).approvalId)).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('extra-view-switch'));
+    fireEvent.click(screen.getByTestId('toggle-run-record'));
+    expect(await screen.findByTestId('run-evidence')).toBeInTheDocument();
+    const evidence = calls.filter((call) => call.path.endsWith('/evidence'));
+    expect(evidence).toHaveLength(1); expect(evidence[0].workspace).toBe(window.sessionStorage.getItem('ai-control.workspace'));
+  });
+
+  test('C14 same-run Evidence reveals the stored Slack reference, decision and retry after the original hold', async () => {
+    const calls = installFetch();
+    render(<App />); await ready(); await run(PROMPTS.at(-1).text);
+    fireEvent.click(screen.getByTestId('site-expand')); fireEvent.click(screen.getByTestId('extra-view-switch'));
+    await waitFor(() => expect(screen.getByTestId('evidence-count')).toHaveTextContent('1 of 2 hops'));
+    fireEvent.click(screen.getByTestId('c14-deny'));
+    await waitFor(() => expect(screen.getByTestId('evidence-count')).toHaveTextContent('3 of 3 hops'));
+    expect(screen.getByTestId('evtab-sequence')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('group', { name: 'Sequence diagram, 3 steps' })).toBeInTheDocument();
+    expect(calls.filter((call) => call.path === '/api/run/c14')).toHaveLength(1);
+  });
+
+  test('C14 Run record refreshes for a same-run decision and failed retry warning survives reload', async () => {
+    const calls = installFetch({ real: true });
+    const upstream = globalThis.fetch.getMockImplementation();
+    let savedFailedRetry = null;
+    globalThis.fetch.mockImplementation(async (url, init = {}) => {
+      const route = String(url).split('?')[0];
+      if (route === '/api/run/run-c14/approval') throw new Error('Real decisions belong to the external channel.');
+      if (route === '/api/run/c14') {
+        if (!init.body || !JSON.parse(init.body).approvalId) return { ok: true, status: 200, json: async () => ({ ...C14_RUN, source: 'real', hold: { ...C14_RUN.hold, requester: null, approver: null, retryable: true } }) };
+        const data = { ...C14_RUN, source: 'real', runWarning: 'The retry gateway could not be reached.', decision: { outcome: 'ERROR', text: 'Earlier exchanges are preserved.' }, text: 'Earlier exchanges are preserved.', hold: { ...C14_RUN.hold, requester: null, approver: null, status: 'consumed', retryable: false } };
+        savedFailedRetry = data;
+        return { ok: true, status: 200, json: async () => savedFailedRetry };
+      }
+      if (route === `/api/run/${C14_RUN.id}/file`) return { ok: true, status: 200, json: async () => savedFailedRetry };
+      return upstream(url, init);
+    });
+    render(<App />); await realReady(); await run(PROMPTS.at(-1).text);
+    fireEvent.click(screen.getByTestId('site-expand')); fireEvent.click(screen.getByTestId('extra-view-switch'));
+    fireEvent.click(screen.getByTestId('toggle-run-record')); expect(await screen.findByTestId('run-evidence')).toBeInTheDocument();
+    expect(globalThis.fetch.mock.calls.filter(([url]) => String(url).endsWith('/evidence'))).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('c14-retry'));
+    await act(async () => {});
+    await act(async () => {});
+    await waitFor(() => expect(globalThis.fetch.mock.calls.filter(([url, init]) => url === '/api/run/c14' && JSON.parse(init.body).approvalId).length).toBe(1));
+    await waitFor(() => expect(screen.getByTestId('turn-answer-text')).toHaveTextContent('The chapter is incomplete: The retry gateway could not be reached.'));
+    await waitFor(() => expect(globalThis.fetch.mock.calls.filter(([url]) => String(url).endsWith('/evidence'))).toHaveLength(2));
+    await act(async () => {});
+    expect(window.sessionStorage.getItem('ai-control.c14.run')).toBe('run-c14');
+    expect(window.sessionStorage.getItem('agent-run.chat:ai-control')).toMatch(/ucId.*c14/);
+    cleanup(); vi.restoreAllMocks(); render(<App />);
+    await waitFor(() => expect(screen.getByTestId('mode-real')).toHaveAttribute('aria-pressed', 'true'));
+    expect(window.sessionStorage.getItem('ai-control.c14.run')).toBe('run-c14');
+    await waitFor(() => expect(globalThis.fetch.mock.calls.filter(([url]) => url === '/api/run/run-c14/file')).toHaveLength(1));
+    await waitFor(() => expect(screen.getByTestId('turn-answer-text')).toHaveTextContent('The chapter is incomplete: The retry gateway could not be reached.'));
+    expect(screen.getByRole('alert')).toHaveTextContent('The run is incomplete. The retry gateway could not be reached.');
+    expect(screen.queryByTestId('c14-retry')).not.toBeInTheDocument();
+  });
+
+  test('C14 transport refusal after consuming the retry keeps the original run and its error visible', async () => {
+    installFetch({ real: true });
+    const upstream = globalThis.fetch.getMockImplementation();
+    globalThis.fetch.mockImplementation(async (url, init = {}) => {
+      if (String(url) === '/api/run/c14' && init.body && JSON.parse(init.body).approvalId) {
+        return { ok: false, status: 503, json: async () => ({ error: 'upstream_failure', message: 'The configured gateway could not be reached.', run: { ...C14_RUN, source: 'real', hold: { ...C14_RUN.hold, requester: null, approver: null, status: 'consumed', retryable: false } } }) };
+      }
+      if (String(url) === '/api/run/c14') return { ok: true, status: 200, json: async () => ({ ...C14_RUN, source: 'real', hold: { ...C14_RUN.hold, requester: null, approver: null, retryable: true } }) };
+      return upstream(url, init);
+    });
+    render(<App />); await realReady(); await run(PROMPTS.at(-1).text);
+    fireEvent.click(await screen.findByTestId('c14-retry'));
+    expect(await screen.findByTestId('c14-approval')).toHaveTextContent('The configured gateway could not be reached');
+    expect(screen.getByTestId('c14-approval')).toHaveTextContent('Single-use approval consumed');
+    expect(screen.queryByTestId('c14-retry')).not.toBeInTheDocument();
+  });
+
+  test('C14 protocol-refused Real retry immediately keeps the consumed run and removes Retry across reload', async () => {
+    installFetch({ real: true });
+    const upstream = globalThis.fetch.getMockImplementation();
+    let savedFailedRetry = null;
+    globalThis.fetch.mockImplementation(async (url, init = {}) => {
+      const route = String(url).split('?')[0];
+      if (route === '/api/run/c14' && init.body && JSON.parse(init.body).approvalId) {
+        savedFailedRetry = { ...C14_RUN, source: 'real', runWarning: 'The C14 MCP initialize response was refused or unreadable (HTTP 403). No SearchIndexTool call was made.', decision: { outcome: 'ERROR', text: 'Earlier exchanges are preserved.' }, text: 'Earlier exchanges are preserved.', hold: { ...C14_RUN.hold, requester: null, approver: null, status: 'consumed', retryable: false }, hops: [...C14_RUN.hops, { n: 4, kind: 'upstream-failure', title: 'initialize on opensearch-hitl2', from: 'agent', to: 'gateway', verdict: 'info', source: 'real', response: { status: 403, body: { error: { message: 'Synthetic setup refusal.' } } } }] };
+        return { ok: true, status: 200, json: async () => savedFailedRetry };
+      }
+      if (route === '/api/run/c14') return { ok: true, status: 200, json: async () => ({ ...C14_RUN, source: 'real', hold: { ...C14_RUN.hold, requester: null, approver: null, retryable: true } }) };
+      if (route === '/api/run/run-c14/file') return { ok: true, status: 200, json: async () => savedFailedRetry };
+      return upstream(url, init);
+    });
+    const page = render(<App />); await realReady(); await run(PROMPTS.at(-1).text);
+    fireEvent.click(await screen.findByTestId('c14-retry'));
+    await waitFor(() => expect(screen.getByTestId('c14-approval')).toHaveTextContent('Single-use approval consumed'));
+    expect(screen.queryByTestId('c14-retry')).not.toBeInTheDocument();
+    expect(screen.getByTestId('turn-answer-text')).toHaveTextContent('The chapter is incomplete: The C14 MCP initialize response was refused or unreadable');
+    expect(screen.getByTestId('c14-approval')).toHaveTextContent('2026-12-07T14:05:00.000Z');
+    expect(globalThis.fetch.mock.calls.filter(([url, init]) => url === '/api/run/c14' && JSON.parse(init.body).approvalId)).toHaveLength(1);
+    page.unmount(); render(<App />); await realReady();
+    await waitFor(() => expect(screen.getByTestId('c14-approval')).toHaveTextContent('Single-use approval consumed'));
+    expect(screen.queryByTestId('c14-retry')).not.toBeInTheDocument();
+    expect(screen.getByTestId('turn-answer-text')).toHaveTextContent('The chapter is incomplete: The C14 MCP initialize response was refused or unreadable');
+    expect(globalThis.fetch.mock.calls.filter(([url, init]) => url === '/api/run/c14' && JSON.parse(init.body).approvalId)).toHaveLength(1);
+  });
+
+  test('C14 Deny ends its turn with no retry and no approval call on held reload', async () => {
+    const calls = installFetch();
+    const page = render(<App />); await ready();
+    await run(PROMPTS.at(-1).text);
+    fireEvent.click(screen.getByTestId('c14-deny'));
+    expect(await screen.findByText(/Jordan denied this transfer/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry approved action once' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('c14-approval')).toHaveTextContent('Approval denied');
+    expect(calls.filter((c) => c.path.endsWith('/approval'))).toHaveLength(1);
+    page.unmount(); render(<App />); await ready();
+    await waitFor(() => expect(screen.getByTestId('turn-answer-text')).toHaveTextContent('Jordan denied this transfer.'));
+    expect(calls.filter((c) => c.path === `/api/run/${C14_RUN.id}/file`)).toHaveLength(1);
+    expect(screen.getByTestId('c14-approval')).toHaveTextContent('Approval denied');
+    expect(screen.queryByTestId('c14-approve')).not.toBeInTheDocument();
+    expect(calls.filter((c) => c.path === '/api/run/c14')).toHaveLength(1);
+    expect(calls.filter((c) => c.path.endsWith('/approval'))).toHaveLength(1);
+  });
+
+  test('C14 pending reload restores the same held run without a create, decision or retry', async () => {
+    const calls = installFetch();
+    const page = render(<App />); await ready(); await run(PROMPTS.at(-1).text);
+    const runId = window.sessionStorage.getItem('ai-control.c14.run');
+    page.unmount(); render(<App />); await ready();
+    expect(await screen.findByTestId('c14-approval')).toHaveTextContent('Jordan Lee');
+    fireEvent.click(screen.getByTestId('site-expand'));
+    fireEvent.click(screen.getByTestId('extra-view-switch'));
+    expect(await screen.findByTestId('active-run-id')).toHaveTextContent(runId);
+    expect(calls.filter((c) => c.path === `/api/run/${C14_RUN.id}/file`)).toHaveLength(1);
+    expect(calls.filter((c) => c.path === '/api/run/c14')).toHaveLength(1);
+    expect(calls.filter((c) => c.path.endsWith('/approval'))).toHaveLength(0);
+    expect(calls.filter((c) => c.body?.approvalId)).toHaveLength(0);
+  });
+
+  test('C14 shows an approver refusal without opening a second decision', async () => {
+    const calls = installFetch();
+    const upstream = globalThis.fetch.getMockImplementation();
+    const refused = { ...C14_RUN, hold: { ...C14_RUN.hold, refusals: [{ code: 'self_approval', reason: 'Self-approval is forbidden.', at: '2026-12-07T14:00:00.000Z' }] } };
+    globalThis.fetch.mockImplementation(async (url, init = {}) => {
+      calls.push({ path: String(url), method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null });
+      if (String(url).endsWith('/approval')) return { ok: false, status: 403, json: async () => ({ error: 'self_approval', message: 'The requester cannot approve their own call.', reason: 'Self-approval is forbidden.', run: refused }) };
+      return upstream(url, init);
+    });
+    render(<App />); await ready(); await run(PROMPTS.at(-1).text);
+    fireEvent.click(screen.getByTestId('c14-approve'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Self-approval is forbidden.');
+    expect(screen.getByTestId('c14-approval')).toHaveTextContent('Recorded decision refusals (1)');
+    fireEvent.click(screen.getByText('Recorded decision refusals (1)'));
+    expect(within(screen.getByTestId('c14-approval')).getByRole('listitem')).toHaveTextContent('self_approval: Self-approval is forbidden.');
+    expect(screen.getByTestId('c14-approve')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry approved action once' })).not.toBeInTheDocument();
+  });
+
+  test('C14 expired decision removes stale actions but preserves the recorded refusal', async () => {
+    installFetch();
+    const upstream = globalThis.fetch.getMockImplementation();
+    const expired = { ...C14_RUN, hold: { ...C14_RUN.hold, status: 'expired', refusals: [{ code: 'approval_expired', reason: 'The approval request has expired.', at: '2026-12-07T14:06:00.000Z' }] } };
+    globalThis.fetch.mockImplementation(async (url, init = {}) => {
+      if (String(url).endsWith('/approval')) return { ok: false, status: 409, json: async () => ({ error: 'approval_expired', message: 'The approval request has expired.', reason: 'The approval request has expired.', run: expired }) };
+      return upstream(url, init);
+    });
+    render(<App />); await ready(); await run(PROMPTS.at(-1).text);
+    fireEvent.click(screen.getByTestId('c14-approve'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The approval request has expired.');
+    expect(screen.getByTestId('c14-approval')).toHaveTextContent('approval_expired');
+    expect(screen.queryByTestId('c14-approve')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('c14-deny')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('c14-retry')).not.toBeInTheDocument();
+  });
+
+  test('C14 pending restoration never persists its transient status as the saved reply', async () => {
+    const saved = { v: 1, turns: [{ said: 'Original C14 question', status: 'done', ucId: 'c14', interrupted: true }] };
+    sessionStorage.setItem('agent-run.chat:ai-control', JSON.stringify(saved));
+    sessionStorage.setItem('ai-control.c14.run', C14_RUN.id);
+    sessionStorage.setItem('ai-control.c14.turns', JSON.stringify([C14_RUN.id]));
+    let release;
+    globalThis.fetch = vi.fn((url) => String(url).split('?')[0] === `/api/run/${C14_RUN.id}/file` ? new Promise((resolve) => { release = resolve; }) : Promise.resolve({ ok: true, status: 200, json: async () => info(false) }));
+    render(<App />); await ready();
+    await waitFor(() => expect(release).toBeTypeOf('function'));
+    expect(window.sessionStorage.getItem('agent-run.chat:ai-control')).toBe(JSON.stringify(saved));
+    expect(window.sessionStorage.getItem('agent-run.chat:ai-control')).not.toContain('The saved C14 run is being restored');
+    expect(document.querySelector('[data-testid="turn-answer-text"]')).toHaveTextContent('');
+    await act(async () => { release({ ok: true, status: 200, json: async () => C14_RUN }); });
+    expect(await screen.findByTestId('c14-approval')).toBeInTheDocument();
+    expect(screen.getByTestId('turn-answer-text')).toHaveTextContent(C14_RUN.text);
+    expect(window.sessionStorage.getItem('ai-control.c14.turns')).toBe(JSON.stringify([C14_RUN.id]));
+  });
+
+  test('C14 delayed restoration cannot return evidence after Start over', async () => {
+    sessionStorage.setItem('agent-run.chat:ai-control', JSON.stringify({ v: 1, turns: [{ said: 'Saved C14 question', status: 'done', ucId: 'c14', interrupted: true }] }));
+    sessionStorage.setItem('ai-control.c14.run', C14_RUN.id);
+    sessionStorage.setItem('ai-control.c14.turns', JSON.stringify([C14_RUN.id]));
+    let release;
+    globalThis.fetch = vi.fn((url) => String(url).split('?')[0] === `/api/run/${C14_RUN.id}/file` ? new Promise((resolve) => { release = resolve; }) : Promise.resolve({ ok: true, status: 200, json: async () => info(false) }));
+    render(<App />); await ready();
+    await waitFor(() => expect(release).toBeTypeOf('function'));
+    fireEvent.click(screen.getByTestId('start-over'));
+    await act(async () => { release({ ok: true, status: 200, json: async () => C14_RUN }); });
+    expect(document.querySelectorAll('.turn')).toHaveLength(0);
+    expect(screen.queryByTestId('c14-approval')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('extra-view-switch'));
+    expect(screen.queryByTestId('active-run-id')).not.toBeInTheDocument();
+    expect(sessionStorage.getItem('ai-control.c14.run')).toBeNull();
+  });
+
+  test('C14 delayed Mock restoration cannot return evidence after a Real mode switch', async () => {
+    installFetch();
+    const upstream = globalThis.fetch.getMockImplementation();
+    let release;
+    let realSelected = false;
+    globalThis.fetch.mockImplementation(async (url, init) => {
+      if (String(url).split('?')[0] === `/api/run/${C14_RUN.id}/file`) return new Promise((resolve) => { release = resolve; });
+      const response = await upstream(url, init);
+      if (String(url).startsWith('/api/info')) return { ...response, json: async () => ({ ...await response.json(), source: realSelected ? 'real' : 'mock' }) };
+      if (String(url).startsWith('/api/mode')) realSelected = true;
+      return response;
+    });
+    sessionStorage.setItem('agent-run.chat:ai-control', JSON.stringify({ v: 1, turns: [{ said: 'Saved C14 question', status: 'done', ucId: 'c14', interrupted: true }] }));
+    sessionStorage.setItem('ai-control.c14.run', C14_RUN.id);
+    sessionStorage.setItem('ai-control.c14.turns', JSON.stringify([C14_RUN.id]));
+    render(<App />); await ready();
+    await waitFor(() => expect(release).toBeTypeOf('function'));
+    fireEvent.click(screen.getByTestId('mode-real'));
+    await waitFor(() => expect(globalThis.fetch.mock.calls.some(([url]) => String(url).startsWith('/api/mode'))).toBe(true));
+    await waitFor(() => expect(screen.getByTestId('mode-real')).toHaveAttribute('aria-pressed', 'true'));
+    await act(async () => { release({ ok: true, status: 200, json: async () => C14_RUN }); });
+    expect(document.querySelectorAll('.turn')).toHaveLength(0);
+    expect(screen.queryByTestId('c14-approval')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('extra-view-switch'));
+    expect(screen.queryByTestId('active-run-id')).not.toBeInTheDocument();
+    expect(screen.queryByText(C14_RUN.text)).not.toBeInTheDocument();
+  });
+
+  for (const kind of ['decision', 'retry']) {
+    for (const outcome of ['success', 'error']) test(`C14 delayed ${kind} ${outcome} cannot restore evidence after Start over`, async () => {
+      const delayed = installDelayedC14Mutation(kind, { failure: outcome === 'error' });
+      render(<App />); await (kind === 'retry' ? realReady() : ready()); await run(PROMPTS.at(-1).text);
+      fireEvent.click(screen.getByTestId(kind === 'decision' ? 'c14-approve' : 'c14-retry'));
+      await waitFor(() => expect(delayed.requested()).toBe(true));
+      expect(screen.getByTestId('start-over')).toBeEnabled();
+      fireEvent.click(screen.getByTestId('start-over'));
+      expect(screen.queryByTestId('c14-approval')).not.toBeInTheDocument();
+      expect(screen.getByTestId('composer-input')).toBeEnabled();
+      await act(async () => { delayed.release(); });
+      expect(document.querySelectorAll('.turn')).toHaveLength(0);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('extra-view-switch'));
+      expect(screen.queryByTestId('active-run-id')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Late (decision|retry) response|Late C14 mutation failed/)).not.toBeInTheDocument();
+    });
+
+    for (const outcome of ['success', 'error']) test(`C14 delayed ${kind} ${outcome} cannot restore evidence after a mode switch`, async () => {
+      const delayed = installDelayedC14Mutation(kind, { failure: outcome === 'error' });
+      render(<App />); await (kind === 'retry' ? realReady() : ready()); await run(PROMPTS.at(-1).text);
+      fireEvent.click(screen.getByTestId(kind === 'decision' ? 'c14-approve' : 'c14-retry'));
+      await waitFor(() => expect(delayed.requested()).toBe(true));
+      fireEvent.click(screen.getByTestId(kind === 'decision' ? 'mode-real' : 'mode-mock'));
+      await waitFor(() => expect(screen.getByTestId(kind === 'decision' ? 'mode-real' : 'mode-mock')).toHaveAttribute('aria-pressed', 'true'));
+      await act(async () => { delayed.release(); });
+      expect(document.querySelectorAll('.turn')).toHaveLength(0);
+      expect(screen.queryByTestId('c14-approval')).not.toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('extra-view-switch'));
+      expect(screen.queryByTestId('active-run-id')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Late (decision|retry) response|Late C14 mutation failed/)).not.toBeInTheDocument();
+    });
+
+    for (const outcome of ['success', 'error']) test(`C14 delayed ${kind} ${outcome} cannot update an unmounted consumer`, async () => {
+      const delayed = installDelayedC14Mutation(kind, { failure: outcome === 'error' });
+      const page = render(<App />); await (kind === 'retry' ? realReady() : ready()); await run(PROMPTS.at(-1).text);
+      fireEvent.click(screen.getByTestId(kind === 'decision' ? 'c14-approve' : 'c14-retry'));
+      await waitFor(() => expect(delayed.requested()).toBe(true));
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      page.unmount();
+      await act(async () => { delayed.release(); });
+      expect(errors.mock.calls.some((call) => call.some((arg) => /unmounted component|not wrapped in act/.test(String(arg))))).toBe(false);
+    });
+  }
+
+  test('C14 delayed retry cannot replace a new run created after Start over', async () => {
+    const delayed = installDelayedC14Mutation('retry');
+    const upstream = globalThis.fetch.getMockImplementation();
+    let current = C14_RUN;
+    globalThis.fetch.mockImplementation(async (url, init = {}) => {
+      const response = await upstream(url, init);
+      if (String(url) === '/api/run/c14' && !(init.body && JSON.parse(init.body).approvalId)) {
+        current = { ...C14_RUN, id: 'run-c14-next', source: 'real', text: 'New Real conversation.', hold: { ...C14_RUN.hold, requester: null, approver: null, retryable: true } };
+        return { ...response, json: async () => current };
+      }
+      return response;
+    });
+    render(<App />); await realReady(); await run(PROMPTS.at(-1).text);
+    fireEvent.click(screen.getByTestId('c14-retry')); await waitFor(() => expect(delayed.requested()).toBe(true));
+    fireEvent.click(screen.getByTestId('start-over'));
+    await run(PROMPTS.at(-1).text);
+    expect(screen.getByTestId('c14-retry')).toBeEnabled();
+    await act(async () => { delayed.release(); });
+    expect(screen.getByText('New Real conversation.')).toBeInTheDocument();
+    expect(screen.queryByText('Late retry response.')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('extra-view-switch'));
+    expect(screen.getByTestId('active-run-id')).toHaveTextContent('run-c14-next');
+  });
+
+  test('C14 failed earlier restoration cannot associate a later reply with the wrong turn or mixed history', async () => {
+    installFetch();
+    const upstream = globalThis.fetch.getMockImplementation();
+    const first = { ...C14_RUN, id: 'run-c14-first', text: 'First reply unavailable.' };
+    const second = { ...C14_RUN, id: 'run-c14-second', text: 'Second restored reply.' };
+    globalThis.fetch.mockImplementation(async (url, init) => {
+      const route = String(url).split('?')[0];
+      if (route === '/api/run/run-c14-first/file') return { ok: false, status: 404, json: async () => ({ error: 'run_not_found' }) };
+      if (route === '/api/run/run-c14-second/file') return { ok: true, status: 200, json: async () => second };
+      return upstream(url, init);
+    });
+    sessionStorage.setItem('ai-control.c14.run', second.id);
+    sessionStorage.setItem('ai-control.c14.turns', JSON.stringify([first.id, second.id]));
+    sessionStorage.setItem('agent-run.chat:ai-control', JSON.stringify({ v: 1, turns: [
+      { said: 'Older ordinary question', ucId: 'c1', status: 'done', text: 'Ordinary answer.' },
+      { said: 'First C14 prompt', ucId: 'c14', status: 'done', interrupted: true },
+      { said: 'Second C14 prompt', ucId: 'c14', status: 'done', interrupted: true },
+    ] }));
+    render(<App />); await ready();
+    await screen.findByTestId('c14-approval');
+    await waitFor(() => expect(screen.getAllByTestId('turn-answer-text').map((el) => el.textContent)).toEqual(['Ordinary answer.', '', second.text]));
+  });
+
+  test('C14 restoration matches the capped chat suffix and restores active evidence after its turn is trimmed', async () => {
+    installFetch({ multipleC14: true });
+    const page = render(<App />); await ready();
+    await run(PROMPTS.at(-1).text);
+    await run(PROMPTS.at(-1).text);
+    for (const prompt of PROMPTS.slice(0, -1)) await run(prompt.text);
+    for (let index = 0; index < 16; index += 1) await submit(`Ordinary travel question ${index}`);
+    await waitFor(() => expect(document.querySelectorAll('.turn')).toHaveLength(31)); // the saved chat itself is capped at 30; live React state remains intact
+    const saved = JSON.parse(sessionStorage.getItem('ai-control.c14.turns'));
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toBe('run-c14-2');
+    page.unmount(); render(<App />); await ready();
+    await waitFor(() => expect(JSON.parse(sessionStorage.getItem('ai-control.c14.turns'))).toEqual(['run-c14-2']));
+    await screen.findByTestId('c14-approval');
+    fireEvent.click(screen.getByTestId('extra-view-switch'));
+    expect(await screen.findByTestId('active-run-id')).toHaveTextContent('run-c14-2');
+    expect(screen.queryByText('Held reply 1.')).not.toBeInTheDocument();
+  });
+
+  test('C14 restoration links each fetched run’s complete same-run hop history', async () => {
+    installFetch();
+    const upstream = globalThis.fetch.getMockImplementation();
+    const first = { ...C14_RUN, id: 'run-c14-1', text: 'First restored reply.' };
+    const second = { ...C14_RUN, id: 'run-c14-2', text: 'Second restored reply.', hold: { ...C14_RUN.hold, status: 'approved' }, hops: [...C14_RUN.hops, { n: 3, kind: 'hitl-receipt', title: 'Jordan approved', verdict: 'ok', response: { status: 200, body: {} } }, { n: 4, kind: 'tool-dispatched', title: 'The observed retry completed', verdict: 'ok', response: { status: 200, body: {} } }] };
+    globalThis.fetch.mockImplementation(async (url, init) => {
+      const route = String(url).split('?')[0];
+      if (route === '/api/run/run-c14-1/file') return { ok: true, status: 200, json: async () => first };
+      if (route === '/api/run/run-c14-2/file') return { ok: true, status: 200, json: async () => second };
+      return upstream(url, init);
+    });
+    sessionStorage.setItem('ai-control.c14.run', second.id);
+    sessionStorage.setItem('ai-control.c14.turns', JSON.stringify([first.id, second.id]));
+    sessionStorage.setItem('agent-run.chat:ai-control', JSON.stringify({ v: 1, turns: [{ said: 'First prompt', ucId: 'c14', status: 'done', text: first.text }, { said: 'Second prompt', ucId: 'c14', status: 'done', interrupted: true }] }));
+    render(<App />); await ready();
+    expect(await screen.findByTestId('c14-approval')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('site-expand'));
+    fireEvent.click(screen.getByRole('switch', { name: 'Show each step' }));
+    expect(screen.getAllByTestId('turn-steps')).toHaveLength(2);
+    expect(screen.getAllByTestId('turn-steps')[1]).toHaveTextContent('The observed retry completed');
+    expect(screen.getByRole('button', { name: 'Retry approved action once' })).toBeInTheDocument();
+    expect(globalThis.fetch.mock.calls.filter(([url, init]) => String(url) === '/api/run/c14' && (init?.method || 'GET') !== 'GET')).toHaveLength(0);
+  });
+
   test('arbitrary long or injection text stays client-side and escaped, with no run', async () => {
     const calls = installFetch();
     render(<App />); await ready();
     const text = '<img src=x onerror=alert(1)>'.padEnd(10240, 'x');
     await submit(text);
-    expect(await screen.findByText(/Choose one of the thirteen/)).toBeInTheDocument();
+    expect(await screen.findByText(/Choose one of the fourteen/)).toBeInTheDocument();
     expect(document.querySelector('img[onerror]')).toBeNull();
     expect(calls.filter((c) => /^\/api\/run\/c\d+$/.test(c.path))).toHaveLength(0);
   });

@@ -15,6 +15,9 @@ const { checkPin } = await import('../scripts/story-checkPin.mjs');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const meta = process.env.AI_CONTROL_SOURCE_REPO || path.resolve(root, '../../AI-DEMO-Standalone');
 const source = 'd493125022b827673e9996a5c4218599873d6319';
+const agentSource = '5a046ed450c986247ca92b6fcd071186769270fd';
+const pins = { 'shared/agent-run': agentSource };
+const sourceOf = (p) => Object.entries(pins).find(([dir]) => p.startsWith(`${dir}/`))?.[1] || source;
 const gitMeta = (args, options = {}) => {
   if (!meta) throw new Error('Set AI_CONTROL_SOURCE_REPO to a readable AI-DEMO-Standalone clone for canonical source verification.');
   return execFileSync('git', ['-C', meta, ...args], options);
@@ -46,13 +49,13 @@ for (const [shared, dir] of [
   ['shared/floating-dialog', 'web/src/floating-dialog'],
   ['shared/error-boundary', 'web/src/error-boundary'],
 ]) {
-  for (const from of gitMeta(['ls-tree', '-r', '--name-only', source, shared], { encoding: 'utf8' }).trim().split('\n')) {
+  for (const from of gitMeta(['ls-tree', '-r', '--name-only', sourceOf(`${shared}/pin`), shared], { encoding: 'utf8' }).trim().split('\n')) {
     if (from.endsWith('.md') || from.endsWith('checkPin.mjs')) continue;
     pairs.push([from, `${dir}/${from.slice(shared.length + 1)}`]);
   }
 }
 const sha = (f) => createHash('sha256').update(fs.readFileSync(f)).digest('hex');
-const canonical = (p) => gitMeta(['show', `${source}:${p}`], { maxBuffer: 16 * 1024 * 1024 });
+const canonical = (p) => gitMeta(['show', `${sourceOf(p)}:${p}`], { maxBuffer: 16 * 1024 * 1024 });
 
 describe('Auto Story vendor integrity', () => {
   it('uses an approved main commit after Auto Story and with its merged follow-ups', () => {
@@ -68,7 +71,7 @@ describe('Auto Story vendor integrity', () => {
       const local = path.join(root, to);
       assert.ok(fs.existsSync(local), `${to} missing`);
       const expected = canonical(from);
-      assert.ok(fs.readFileSync(local).equals(expected), `${to} drifted from ${source}:${from}`);
+      assert.ok(fs.readFileSync(local).equals(expected), `${to} drifted from ${sourceOf(from)}:${from}`);
       if (from === 'shared/story/story.sha256' || from === 'shared/agent-run/agent-run.sha256') {
         assert.deepEqual(fs.readFileSync(local), expected, `${to}: canonical pin drifted`);
       } else if (from.endsWith('.sha256')) {
@@ -127,6 +130,7 @@ describe('Auto Story vendor integrity', () => {
     assert.ok(fs.readFileSync(path.join(root, 'docs/specs/2026-12-07-auto-story-kit.md'), 'utf8').includes(source));
     assert.equal(fs.readFileSync(path.join(root, 'web/src/story/story.sha256'), 'utf8'), canonical('shared/story/story.sha256').toString());
     assert.equal(fs.readFileSync(path.join(root, 'web/src/agent-run/agent-run.sha256'), 'utf8'), canonical('shared/agent-run/agent-run.sha256').toString());
+    assert.notEqual(fs.readFileSync(path.join(root, 'web/src/agent-run/agent-run.css'), 'utf8'), gitMeta(['show', `${source}:shared/agent-run/agent-run.css`], { encoding: 'utf8' }), 'Agent Run must track the dock-fix commit, not the older kit pin');
     assert.deepEqual(fs.existsSync(path.join(root, 'web/src/recordings')), false);
     for (const [from] of pairs) assert.ok(!from.startsWith('shared/recordings/'));
   });

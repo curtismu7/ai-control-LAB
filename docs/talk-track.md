@@ -56,6 +56,10 @@ Follow which gateway, agent, policy and internal-tool calls stay within the envi
 
 Discovery starts audit-only. The travel tools can be classified and viewed without blocking anything; enforcement requires an explicit opt-in and a scoped policy. Real needs a read-only discovered-agent inventory operation, so the lab does not invent console coverage.
 
+## C14 — Slack HITL
+
+Alex Morgan's indexing request stays held until Jordan Lee, a separate eligible approver with push sign-in, decides it. Approval alone does not execute the tool: use the explicit retry once, then a replay is refused. Denial is terminal. Real observes the external decision and sends the approval id only on that retry. Slack delivery is **UNVERIFIED (retest outcome C)**; this lab never posts to Slack.
+
 ## Close and evidence
 
 Open the run record for the completed run: Mock rows are simulated, Real rows are responses, and unread product logs say `not-logged`. GatewayTrace appears only for an actual gateway exchange; a direct model call is not relabelled. Finish by distinguishing the tested local build from the owner live check that remains before this lab is done.

@@ -48,6 +48,10 @@
     "screenshot": "console-assets/c12-self-hosted-nodes.png",
     "reviewed": false
   },
+  "c14": {
+    "screenshot": "console-assets/c14-slack-hitl.png",
+    "reviewed": false
+  },
   "c13": {
     "screenshot": "console-assets/c13-personal-agents.png",
     "reviewed": false

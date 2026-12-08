@@ -2,7 +2,7 @@
 
 **Tier: Demo**
 
-Layout forked from recognize-LAB. Local Docker standalone: AI Control features in one PingAir personal travel-assistant conversation. Thirteen named chapters, Mock-first and offline by default, with Sequence, Movie reel, Topology, Tokens and Flow views of the same synthetic run.
+Layout forked from recognize-LAB. Local Docker standalone: AI Control features in one PingAir personal travel-assistant conversation. Fourteen named chapters, Mock-first and offline by default, with Sequence, Movie reel, Topology, Tokens and Flow views of the same synthetic run.
 
 **Status:** local build, not owner-verified in Real. `docs/ui-mock.html` is reference material, not the application.
 
@@ -59,11 +59,16 @@ Story is generated from the lab's data and works only after `/api/info` confirms
 | C11 Sidecar | ai-guard-sidecar | `lab-polaris-llm-key`; localhost bridge/9193 evidence remains UNVERIFIED |
 | C12 Self-hosted | agent-privilege-guide | Owner-defined read-only gateway inventory and locality evidence |
 | C13 Personal Agents | personal-agents | Owner-defined read-only discovered-agent inventory |
+| C14 Slack HITL | ai-policies | Existing `opensearch-hitl2`, `lab-opensearch-hitl-key` and `lab-opensearch-hitl-hold`; no tenant changes or Slack posting |
 
-The exact setting names are in `.env.example`. The consumer UI sends only the chapter's own settings (`door` for C1, `ai_guard` for C6, `account_number_action` for C7, otherwise `{}`). Owner-created `lab-aicontrol-key`, `lab-aicontrol-full-permit`, `lab-aicontrol-limited-permit` and `lab-aicontrol-key-grant` dependencies are not verified by this build.
+The exact setting names are in `.env.example`. The consumer UI sends only the chapter's own settings (`door` for C1, `ai_guard` for C6, `account_number_action` for C7, otherwise `{}`). C14 sends `approvalId` only on its explicit retry; Mock local decisions are terminal, and Real decisions occur only in Privilege. Privilege Slack delivery remains **UNVERIFIED (retest outcome C)**; the lab never posts to Slack. Owner-created `lab-aicontrol-key`, `lab-aicontrol-full-permit`, `lab-aicontrol-limited-permit` and `lab-aicontrol-key-grant` dependencies are not verified by this build.
 
 ## Real safety
 
 Real never falls back to Mock. Each chapter reads only its named settings, uses a short timeout, redacts tokens and secrets, and returns a live refusal without another attempt. C5, C12 and C13 record missing owner operations. This build tests all Real branches against local HTTP stubs only. Live verification is owner-only and must include `gw-policy-check.sh` for `lab-aicontrol-full`, `lab-aicontrol-limited`, `lab-aicontrol-blocked` and `lab-pftoken-full`.
 
-See `docs/VENDORED-SOURCES.md` for exact kit provenance and `docs/STEP-3-REAL.md` for the 37 stubbed Real tests and the 13 branch-removal proofs. `shared/recordings` and B7 are PARKED and not included. The local build is not done: the owner must run the thirteen live checks, verify gateway policies and either resolve or waive the named C4, C5, C6-off, C11, C12 and C13 dependencies.
+See `docs/VENDORED-SOURCES.md` for exact kit provenance and `docs/STEP-3-REAL.md` for the 37 stubbed Real tests and the 14 branch-removal proofs. `shared/recordings` and B7 are PARKED and not included. The local build is not done: the owner must run the fourteen live checks, verify gateway policies and either resolve or waive the named C4, C5, C6-off, C11, C12 and C13 dependencies.
+
+## Third-party notice
+
+This lab includes `elkjs` 0.12.2 ([Eclipse Layout Kernel](https://github.com/kieler/elkjs/tree/0.12.2)), used unmodified under the [Eclipse Public License 2.0](https://www.eclipse.org/legal/epl-2.0/).

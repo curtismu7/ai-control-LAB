@@ -280,6 +280,95 @@ async function runC11(chapter, prompt, settings, { env, fetchImpl, guard }) {
   return result(chapter, served ? 'The configured Polaris-compatible gateway returned a model response. No localhost sidecar hop was observed; the separate sidecar/9193 claim remains owner-blocked.' : 'The configured Polaris request was refused or returned no assistant text. No local sidecar hop is inferred.', [hop(1, 'model-response', 'Call the configured OpenAI-format Polaris gateway route', 'agent', 'llm', response, served ? 'ok' : 'deny', 'This is the shared chat-agent wire contract, not an independently verified /inspect or localhost:9193 bridge.')], { outcome: served ? 'PERMIT' : 'DENY', text: 'Gateway response observed; sidecar location/conversion remains UNVERIFIED.' });
 }
 
+function validC14Envelope(response, id) {
+  const data = response.data;
+  return data && typeof data === 'object' && !Array.isArray(data) && data.jsonrpc === '2.0' && data.id === id && Object.hasOwn(data, 'result') !== Object.hasOwn(data, 'error');
+}
+function validC14ToolContent(part) {
+  if (!part || typeof part !== 'object' || Array.isArray(part)) return false;
+  if (part.type === 'text') return typeof part.text === 'string';
+  if (part.type === 'image' || part.type === 'audio') return typeof part.data === 'string' && typeof part.mimeType === 'string';
+  if (part.type === 'resource') return Boolean(part.resource && typeof part.resource === 'object' && !Array.isArray(part.resource) && typeof part.resource.uri === 'string' && (typeof part.resource.text === 'string' || typeof part.resource.blob === 'string'));
+  if (part.type === 'resource_link') return typeof part.uri === 'string' && typeof part.name === 'string';
+  return false;
+}
+function validC14Response(method, response, id) {
+  if (!response.ok || !validC14Envelope(response, id) || !Object.hasOwn(response.data, 'result')) return false;
+  const result = response.data.result;
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return false;
+  if (method === 'initialize') return result.protocolVersion === '2025-06-18' && result.capabilities && typeof result.capabilities === 'object' && !Array.isArray(result.capabilities) && result.capabilities.tools && typeof result.capabilities.tools === 'object' && !Array.isArray(result.capabilities.tools) && result.serverInfo && typeof result.serverInfo === 'object' && !Array.isArray(result.serverInfo) && typeof result.serverInfo.name === 'string' && Boolean(result.serverInfo.name.trim()) && typeof result.serverInfo.version === 'string' && Boolean(result.serverInfo.version.trim());
+  if (method === 'tools/call') return Array.isArray(result.content) && result.content.some((part) => part?.type === 'text' && typeof part.text === 'string' && part.text.trim()) && result.content.every(validC14ToolContent) && (result.structuredContent === undefined || (typeof result.structuredContent === 'object' && result.structuredContent !== null && !Array.isArray(result.structuredContent))) && (result.isError === undefined || typeof result.isError === 'boolean');
+  return false;
+}
+function validC14Error(response, id) {
+  const error = response.data?.error;
+  return validC14Envelope(response, id) && error && typeof error === 'object' && !Array.isArray(error) && Number.isInteger(error.code) && typeof error.message === 'string';
+}
+
+const validC14ApprovalId = (id) => typeof id === 'string' && /^[A-Za-z0-9_.:-]{1,64}$/.test(id);
+const validC14Expiry = (expiry) => expiry == null || (typeof expiry === 'string' && Number.isFinite(Date.parse(expiry)));
+
+async function runC14(chapter, prompt, settings, { env, fetchImpl, guard }) {
+  if (prompt !== chapter.prompt.text) throw err('C14 requires its exact configured SearchIndexTool prompt.', 'bad_prompt', 400);
+  const approvalId = settings.approvalId;
+  if (approvalId !== undefined && !validC14ApprovalId(approvalId)) throw err('The approval id must contain 1–64 letters, digits, dot, underscore, colon or dash.', 'invalid_setting', 400);
+  const url = take(env, 'HMLAB_REAL_URL'); const target = validUrl(url, 'HMLAB_REAL_URL');
+  if (target.pathname !== '/opensearch-hitl2/mcp') throw err('HMLAB_REAL_URL must name the existing /opensearch-hitl2/mcp endpoint.', 'live_not_configured', 503, { invalid: ['HMLAB_REAL_URL'] });
+  const key = take(env, 'HMLAB_REAL_AGENT_KEY'); const secrets = [key];
+  let session = null;
+  const mcp = (method, params, id) => call({ url, key, headers: { ...(session ? { 'mcp-session-id': session, 'mcp-protocol-version': '2025-06-18' } : {}), ...(method === 'tools/call' && approvalId ? { 'x-procyon-approval-id': approvalId } : {}) }, body: { jsonrpc: '2.0', ...(id === undefined ? {} : { id }), method, params }, fetchImpl, guard, secrets: [...secrets, session], retainCredentials: true });
+  const hops = [];
+  const preserveFailure = (error, method, params, id, response = null) => {
+    const body = { jsonrpc: '2.0', ...(id === undefined ? {} : { id }), method, params };
+    const headers = { ...(session ? { 'mcp-session-id': session, 'mcp-protocol-version': '2025-06-18' } : {}), ...(method === 'tools/call' && approvalId ? { 'x-procyon-approval-id': approvalId } : {}) };
+    return Object.assign(error, {
+      partial: result(chapter, 'The explicit C14 exchange failed. Earlier observed records are retained; the held action was not automatically replayed.', [...hops], { outcome: 'ERROR', text: error.message }),
+      erroredHop: response ? hop(hops.length + 1, 'upstream-failure', `${method} on opensearch-hitl2`, 'agent', 'gateway', response, 'info', error.message) : { n: hops.length + 1, kind: 'upstream-failure', title: `${method} on opensearch-hitl2`, from: 'agent', to: 'gateway', source: 'real', mock: false, request: { method: 'POST', url: scrubEvidence(url), headers: scrubEvidence({ authorization: `Bearer ${key}`, ...headers }, [...secrets, session]), body }, trace: { requestHeaders: scrubEvidence({ authorization: `Bearer ${key}`, ...headers }, [...secrets, session]), requestId: id ?? null } },
+    });
+  };
+  const attempt = async (method, params, id) => {
+    try { return await mcp(method, params, id); }
+    catch (error) { throw preserveFailure(error, method, params, id); }
+  };
+  const requireInitialization = (response, method, params, id) => {
+    // This lab supports one negotiated MCP version. A notification is complete only with an empty successful response.
+    const valid = id === undefined ? response.ok && response.data === null : validC14Response('initialize', response, id);
+    if (!valid) throw preserveFailure(err(`The C14 MCP ${method} response was refused or unreadable (HTTP ${response.status}). No SearchIndexTool call was made.`, 'live_protocol_error', 502), method, params, id, response);
+    return response;
+  };
+  const initialized = requireInitialization(await attempt('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'ai-control-lab', version: '0.1.0' } }, 1), 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'ai-control-lab', version: '0.1.0' } }, 1);
+  session = initialized.private?.sessionId || null;
+  hops.push(hop(hops.length + 1, 'agent-key-check', 'Initialize the opensearch-hitl2 MCP session', 'agent', 'gateway', initialized, 'ok'));
+  requireInitialization(await attempt('notifications/initialized', {}, undefined), 'notifications/initialized', {}, undefined);
+  const requestBody = { name: 'SearchIndexTool', arguments: { index: 'itineraries', id: 'ZRH-204' } };
+  if (!approvalId) {
+    const slack = note(hops.length + 1, 'Privilege Slack delivery UNVERIFIED (retest outcome C)', { delivery: 'UNVERIFIED (retest outcome C)', outboundSentByLab: false, responseObserved: false, storedReferenceOnly: true }, 'Retest outcome C records only a stored Slack DM/message reference outside this run. No Slack request was sent by this lab; recipient-visible delivery and working buttons are UNVERIFIED (retest outcome C).');
+    Object.assign(slack, { kind: 'slack-approval', from: 'privilege', to: 'slack', verdict: 'info' });
+    hops.push(slack);
+  }
+  const response = await attempt('tools/call', requestBody, 2);
+  const structured = response.data?.error?.data;
+  const structuredHold = response.status === 403 && validC14Error(response, 2) && structured?.status === 'pending_approval';
+  const bodyText = toolText(response.data);
+  const toolResult = validC14Response('tools/call', response, 2);
+  const inferredHold = response.status === 200 && toolResult && response.data?.result?.isError === true && /pending_approval/i.test(bodyText);
+  // A longer identifier is invalid metadata, not a shorter approval id we may retry.
+  const instructionId = structuredHold ? structured.instruction_id ?? null : inferredHold ? /ins_[A-Za-z0-9_.:-]+/.exec(bodyText)?.[0] || null : null;
+  // An absent id stays an observable hold with no retry; present-but-invalid metadata is unreadable.
+  const validHoldMetadata = (instructionId == null || validC14ApprovalId(instructionId)) && (!structuredHold || validC14Expiry(structured.expires_at));
+  const pending = (structuredHold || inferredHold) && validHoldMetadata;
+  const served = toolResult && response.data.result.isError !== true;
+  const hold = pending ? { id: instructionId, action: 'SearchIndexTool on opensearch-hitl2 for itinerary ZRH-204', status: 'pending', basis: structuredHold ? 'observed' : 'inferred', expiresAt: structuredHold ? structured.expires_at || null : null, reason: structuredHold ? structured.reason || response.data?.error?.message || null : bodyText || null, policyIds: structuredHold && Array.isArray(structured.policy_ids) ? structured.policy_ids : [], localDecision: false, retryable: Boolean(instructionId), requester: null, approver: null, refusals: [] }
+    : { id: approvalId || null, action: 'SearchIndexTool on opensearch-hitl2 for itinerary ZRH-204', status: served && approvalId ? 'consumed' : served ? 'not-held' : 'unreadable', basis: 'observed', expiresAt: null, reason: null, policyIds: [], localDecision: false, retryable: false, requester: null, approver: null, refusals: [] };
+  const acted = hop(hops.length + 1, pending ? 'tool-held' : served ? 'tool-dispatched' : 'tool-result', `${approvalId ? 'Explicitly retry' : 'Call'} SearchIndexTool on opensearch-hitl2`, 'gateway', 'mcp', response, pending ? 'held' : served ? 'ok' : 'info', pending ? `${structuredHold ? 'Observed structured' : 'Inferred from the tool’s 200 error text'} pending_approval. This lab did not approve the operation itself.` : served ? 'The tool returned a complete MCP result after this explicit request.' : 'The upstream response is preserved without claiming a permit, policy refusal or executed result.');
+  hops.push(acted);
+  const text = pending ? `SearchIndexTool is held for external human approval. ${hold.expiresAt ? `The observed expiry is ${hold.expiresAt}.` : 'The response does not provide an expiry.'} The gateway did not supply the requester or approver. Use its recorded external approval channel; this lab cannot approve or post to Slack.`
+    : served && approvalId ? 'The explicit retry presented the observed approval id and SearchIndexTool returned a result. No Slack delivery is claimed.'
+      : served ? 'SearchIndexTool returned a result without pending_approval; no hold is claimed.'
+        : 'The configured gateway reply was not a recognized pending approval or complete tool result. No approval or execution is inferred.';
+  return result(chapter, text, hops, { outcome: pending ? 'HOLD' : served ? 'PERMIT' : 'UNREADABLE', text }, { hold });
+}
+
 export async function realChapter(id, prompt, settings = {}, { env = process.env, fetchImpl = globalThis.fetch } = {}) {
   const chapter = definition(id);
   if (!chapter) throw err('Unknown chapter.', 'unknown_chapter', 404);
@@ -299,6 +388,7 @@ export async function realChapter(id, prompt, settings = {}, { env = process.env
     case 'c9': return runC9(chapter, prompt, settings, ctx);
     case 'c10': return runC10(chapter, prompt, settings, ctx);
     case 'c11': return runC11(chapter, prompt, settings, ctx);
+    case 'c14': return runC14(chapter, prompt, settings, ctx);
     default: throw err('Unknown chapter.', 'unknown_chapter', 404);
   }
 }

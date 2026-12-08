@@ -19,6 +19,7 @@ const baseEnv = {
   PRL_LLM_GATEWAY_URL: `https://${domains.model}`, PRL_LLM_VIRTUAL_KEY: 'prl-secret', PRL_LLM_MODEL: 'meridian-pro',
   PSC_LLM_GATEWAY_URL: `https://${domains.model}`, PSC_LLM_VIRTUAL_KEY: 'psc-secret', PSC_LLM_MODEL: 'meridian-pro',
   POLARIS_LLM_BASE_URL: `https://${domains.model}/v1`, POLARIS_LLM_VIRTUAL_KEY: 'polaris-secret', POLARIS_LLM_MODEL: 'anthropic.Polaris.Model.Smart.Medium',
+  HMLAB_REAL_URL: `https://${domains.gateway}/opensearch-hitl2/mcp`, HMLAB_REAL_AGENT_KEY: 'hitl-secret',
 };
 function response(body, status = 200, headers = {}) { return new Response([204, 205, 304].includes(status) ? null : typeof body === 'string' ? body : JSON.stringify(body), { status, headers: [204, 205, 304].includes(status) ? headers : { 'content-type': 'application/json', ...headers } }); }
 function recorder(handler) { const calls = []; const fetchImpl = async (url, init = {}) => { const target = new URL(url); const request = { url, host: target.hostname, path: `${target.pathname}${target.search}`, method: init.method || 'GET', headers: init.headers || {}, body: typeof init.body === 'string' ? init.body : null }; calls.push(request); return handler(request, calls.length); }; return { calls, fetchImpl }; }
@@ -26,7 +27,7 @@ const toolCall = (body, status = 200) => response({ jsonrpc: '2.0', id: 1, resul
 const expectPlan = (actual, expected) => assert.deepEqual(actual.map(({ host, path, method }) => ({ host, path, method })), expected);
 function assertClean(run) {
   const serialized = JSON.stringify(run);
-  for (const secret of ['full-secret', 'limited-secret', 'blocked-secret', 'cedar-secret', 'a2a-secret', 'wi-secret', 'pma-secret', 'prl-secret', 'psc-secret', 'polaris-secret', 'console-secret', 'console-key', 'minted-token', '012345678901']) assert.equal(serialized.includes(secret), false, `secret leaked: ${secret}`);
+  for (const secret of ['full-secret', 'limited-secret', 'blocked-secret', 'cedar-secret', 'a2a-secret', 'wi-secret', 'pma-secret', 'prl-secret', 'psc-secret', 'hitl-secret', 'polaris-secret', 'console-secret', 'console-key', 'minted-token', '012345678901']) assert.equal(serialized.includes(secret), false, `secret leaked: ${secret}`);
   for (const hop of run.hops) assert.notEqual(hop.source, 'mock');
 }
 
@@ -80,6 +81,11 @@ function planFor(id) {
       env: {}, expected: [{ host: domains.model, path: '/v1/chat/completions', method: 'POST' }],
       handler(req) { assert.equal(JSON.parse(req.body).model, 'anthropic.Polaris.Model.Smart.Medium'); return response({ choices: [{ message: { content: 'Zürich answer' } }] }); },
       verify(run) { assert.match(run.decision.text, /remains UNVERIFIED/); },
+    };
+    case 'c14': return {
+      env: {}, expected: [{ host: domains.gateway, path: '/opensearch-hitl2/mcp', method: 'POST' }, { host: domains.gateway, path: '/opensearch-hitl2/mcp', method: 'POST' }, { host: domains.gateway, path: '/opensearch-hitl2/mcp', method: 'POST' }],
+      handler(req) { const body = JSON.parse(req.body); if (body.method === 'initialize') return response({ jsonrpc: '2.0', id: body.id, result: { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'opensearch-hitl2-stub', version: '1.0.0' } } }, 200, { 'mcp-session-id': 'private-session' }); if (body.method === 'notifications/initialized') return response(null, 204); return response({ jsonrpc: '2.0', id: body.id, error: { code: -32600, message: 'Human approval required.', data: { status: 'pending_approval', instruction_id: 'ins_chapter_probe', expires_at: '2026-12-07T14:20:00.000Z' } } }, 403); },
+      verify(run) { assert.equal(run.decision.outcome, 'HOLD'); assert.equal(run.hold.basis, 'observed'); assert.equal(run.hops.at(-1).verdict, 'held'); assert.equal(JSON.stringify(run).includes('private-session'), false); },
     };
     default: return null;
   }
