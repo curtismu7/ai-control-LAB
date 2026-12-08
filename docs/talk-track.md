@@ -2,7 +2,7 @@
 
 ## Open
 
-PingAir and its travel details are fictional; the assistant is scripted. Start in Mock, on the consumer Site, open the personal agent and choose a prompt. Show details keeps the same conversation and run while opening all five Evidence views. Sequence is the default; Run record is off. Mock is simulated and offline; Real is an owner-only live check, not a silent Mock replay.
+PingAir and its travel details are fictional; the assistant is scripted. Start in Mock on Agent Console and choose a grouped preset or type in Chat. Show details keeps the same conversation and run while opening all five Evidence views. Sequence is the default; Run record is off. Mock is simulated and offline; Real is an owner-only live check, not a silent Mock replay.
 
 ## C1 — MCP: allow all, allow some, block
 

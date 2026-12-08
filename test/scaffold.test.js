@@ -107,9 +107,38 @@ test('C1 run and evidence redact newly issued MCP sessions and cookie headers', 
   assert.ok(initialize.trace.response.status === 200 || initialize.trace.response === null);
 });
 
-test('Docker runtime includes the site data imported by the API', () => {
+test('Console keeps the C14 approval hit-testable above its independently scrolling dock', () => {
+  const css = readFileSync(new URL('../web/src/console-preview.css', import.meta.url), 'utf8');
+  const rule = (selector) => {
+    const match = css.match(new RegExp(`^${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]+)\\}$`, 'm'));
+    assert.ok(match, `${selector} is missing`);
+    return match[1];
+  };
+  assert.match(css, /^\.console-grid \{[^}]*overflow: hidden;/m, 'the 600px Console contains its panels');
+  assert.match(rule('.console-agent .agentcol__body'), /flex: 1 1 auto; min-height: 0;/, 'the transcript may shrink instead of forcing the approval under the dock');
+  assert.match(rule('.console-agent .agentcol__scroll'), /min-height: 0;[^}]*overflow-y: auto;/, 'the overflow belongs to the transcript');
+  assert.match(rule('.console-agent .agentcol__foot'), /display: none;/, 'Console does not repeat its fourteen preset prompts in the dock');
+  assert.match(rule('.console-agent .agentcol__dock'), /max-height: 260px; overflow-y: auto;/, 'a long approval or settings panel scrolls without overlapping other controls');
+});
+
+test('the browser Story adapter stays browser-owned, so the Docker build needs no server source', () => {
+  const app = readFileSync(new URL('../web/src/App.jsx', import.meta.url), 'utf8');
+  const adapter = readFileSync(new URL('../web/src/storySite.js', import.meta.url), 'utf8');
+  const prompts = readFileSync(new URL('../server/src/chapters/prompts.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(app, /from ['"].*server\//, 'a Web build cannot depend on server-only source files');
+  assert.match(prompts, /export \{ STORY_SITE \} from ['"]\.\.\/\.\.\/\.\.\/web\/src\/storySite\.js['"];/, 'the server and browser share one safe Story copy source');
+  assert.match(app, /import \{ STORY_SITE \} from ['"]\.\/storySite\.js['"];/);
+  assert.match(adapter, /export const STORY_SITE =/);
   const dockerfile = readFileSync(new URL('../Dockerfile', import.meta.url), 'utf8');
-  assert.match(dockerfile, /^COPY web\/src\/site\.js \.\/web\/src\/site\.js$/m);
+  assert.doesNotMatch(dockerfile, /^COPY server .*RUN npm run build/ms, 'server source must not be copied into the browser build');
+});
+
+test('Docker runtime includes the pinned token discovery used by the evidence adapter', () => {
+  const dockerfile = readFileSync(new URL('../Dockerfile', import.meta.url), 'utf8');
+  assert.match(dockerfile, /^ENV BIND_ALL=1$/m, 'published Docker container reaches the guarded server; the host default stays loopback-only');
+  assert.match(dockerfile, /^COPY web\/src\/agent-run\/tokenChain\.js \.\/web\/src\/agent-run\/tokenChain\.js$/m);
+  assert.match(dockerfile, /^COPY web\/src\/storySite\.js \.\/web\/src\/storySite\.js$/m, 'the /api/story runtime imports this browser-safe module');
+  assert.doesNotMatch(dockerfile, /COPY web\/src\/site\.js/);
 });
 
 test('local and hosted CI both enforce the content-pack schema', () => {

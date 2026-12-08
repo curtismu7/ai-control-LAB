@@ -38,7 +38,7 @@ The image runs as the non-root `node` user. Compose makes the filesystem read-on
 
 ## Interface and presentation
 
-The consumer Site has a corner personal agent, an expanded agent page and Show details. All use the same run. Evidence includes Sequence (default), Movie reel, Topology, Tokens and Flow; Run record is off until selected. C1 compares doors, C6 has the guard warning and C7 has Mock detector controls. The Reset button and `npm run reset` clear the displayed run; Presenter and Talk track controls are in the top menu.
+The app opens on Agent Console: grouped preset prompts, the personal-agent Chat, run-reported Trace and redacted Active Tokens. Show details opens the same conversation with Sequence (default), Movie reel, Topology, Tokens and Flow; Run record is off until selected. There is no consumer landing or Classic view. C1 compares doors, C6 has the guard warning and C7 has Mock detector controls. The Reset button and `npm run reset` clear the displayed run; Presenter and Talk track controls are in the top menu.
 
 Story is generated from the lab's data and works only after `/api/info` confirms Mock. Play, Pause, Resume and manual takeover are supported; Story never replays a saved Real run. Optional `customer.config.json`, copied from `customer.config.example.json`, supplies only the allowed `{{cast.*}}` story names. The talk track is `docs/talk-track.md`; the Learning Hub pack is `content-pack.json` (`npm run content-pack` validates it).
 
@@ -61,7 +61,7 @@ Story is generated from the lab's data and works only after `/api/info` confirms
 | C13 Personal Agents | personal-agents | Owner-defined read-only discovered-agent inventory |
 | C14 Slack HITL | ai-policies | Existing `opensearch-hitl2`, `lab-opensearch-hitl-key` and `lab-opensearch-hitl-hold`; no tenant changes or Slack posting |
 
-The exact setting names are in `.env.example`. The consumer UI sends only the chapter's own settings (`door` for C1, `ai_guard` for C6, `account_number_action` for C7, otherwise `{}`). C14 sends `approvalId` only on its explicit retry; Mock local decisions are terminal, and Real decisions occur only in Privilege. Privilege Slack delivery remains **UNVERIFIED (retest outcome C)**; the lab never posts to Slack. Owner-created `lab-aicontrol-key`, `lab-aicontrol-full-permit`, `lab-aicontrol-limited-permit` and `lab-aicontrol-key-grant` dependencies are not verified by this build.
+The exact setting names are in `.env.example`. The Console UI sends only the chapter's own settings (`door` for C1, `ai_guard` for C6, `account_number_action` for C7, otherwise `{}`). C14 sends `approvalId` only on its explicit retry; Mock local decisions are terminal, and Real decisions occur only in Privilege. Privilege Slack delivery remains **UNVERIFIED (retest outcome C)**; the lab never posts to Slack. Owner-created `lab-aicontrol-key`, `lab-aicontrol-full-permit`, `lab-aicontrol-limited-permit` and `lab-aicontrol-key-grant` dependencies are not verified by this build.
 
 ## Real safety
 

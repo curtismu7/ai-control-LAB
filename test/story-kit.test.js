@@ -23,6 +23,15 @@ const gitMeta = (args, options = {}) => {
   return execFileSync('git', ['-C', meta, ...args], options);
 };
 const sourceMain = process.env.AI_CONTROL_SOURCE_MAIN || source;
+const removedConsumer = new Set([
+  'shared/agent-run/ConsumerViews.jsx',
+  'shared/agent-run/ConsumerStarter.jsx',
+  'shared/agent-run/SiteHome.jsx',
+  'shared/agent-run/consumer.css',
+  'shared/agent-run/consumer.test.jsx',
+  'shared/agent-run/consumerStory.test.jsx',
+  'shared/agent-run/useStartView.js',
+]);
 const pairs = [
   ['shared/story/story.sha256', 'web/src/story/story.sha256'],
   ['shared/story/checkPin.mjs', 'scripts/story-checkPin.mjs'],
@@ -50,7 +59,7 @@ for (const [shared, dir] of [
   ['shared/error-boundary', 'web/src/error-boundary'],
 ]) {
   for (const from of gitMeta(['ls-tree', '-r', '--name-only', sourceOf(`${shared}/pin`), shared], { encoding: 'utf8' }).trim().split('\n')) {
-    if (from.endsWith('.md') || from.endsWith('checkPin.mjs')) continue;
+    if (from.endsWith('.md') || from.endsWith('checkPin.mjs') || removedConsumer.has(from)) continue;
     pairs.push([from, `${dir}/${from.slice(shared.length + 1)}`]);
   }
 }
@@ -77,6 +86,7 @@ describe('Auto Story vendor integrity', () => {
       } else if (from.endsWith('.sha256')) {
         for (const line of expected.toString().split('\n')) {
           if (!line.trim() || line.startsWith('#')) continue;
+          if (removedConsumer.has(`${path.posix.dirname(from)}/${line.trim().split(/\s+/).at(-1)}`)) continue;
           const [hash, rel] = /\s+[0-9a-f]{64}$/.test(line.trim()) ? [line.trim().split(/\s+/)[0], 'JsonPane.css'] : line.split(/\s+/);
           assert.match(hash, /^[0-9a-f]{64}$/);
           const sourceFile = from === 'shared/json/JsonPane.css.sha256' ? 'shared/json/JsonPane.css'
@@ -91,6 +101,14 @@ describe('Auto Story vendor integrity', () => {
     }
     assert.deepEqual(checkPin(root), []);
     assert.deepEqual(execFileSync('node', [path.join(root, 'scripts/story-checkPin.mjs'), root], { encoding: 'utf8' }).trim(), 'story pin ok');
+  });
+
+  it('omits the retired consumer shell without changing any retained vendored byte', () => {
+    for (const from of removedConsumer) {
+      const to = from.replace('shared/agent-run/', 'web/src/agent-run/');
+      assert.equal(fs.existsSync(path.join(root, to)), false, `${to} must stay retired`);
+    }
+    assert.equal(fs.existsSync(path.join(root, 'web/src/site.js')), false);
   });
 
   it('rejects modified, missing, extra and path-escaping Story files', () => {

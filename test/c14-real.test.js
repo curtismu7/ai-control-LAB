@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { realChapter } from '../server/src/chapters/index.js';
 import { createApp } from '../server/src/app.js';
-import { CHAPTER_PROMPTS } from '../web/src/site.js';
+import { CHAPTER_PROMPTS } from '../server/src/chapters/prompts.js';
 
 const env = { HMLAB_REAL_URL: 'https://gateway.control.test/opensearch-hitl2/mcp', HMLAB_REAL_AGENT_KEY: 'lab-opensearch-hitl-key' };
 function recorder(handler) {

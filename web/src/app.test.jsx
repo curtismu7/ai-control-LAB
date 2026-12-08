@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import App from './App.jsx';
-import SITE, { PROMPTS } from './site.js';
+import { STORY_SITE } from './storySite.js';
+import { PROMPTS } from '../../server/src/chapters/prompts.js';
 
 const C14_RUN = {
   id: 'run-c14', chapter: 'c14', source: 'mock', decision: { outcome: 'HOLD', text: 'The transfer is held for Jordan Lee until 12:05.' },
@@ -24,6 +25,7 @@ const RUN = {
   ],
 };
 const info = (real = false) => ({ source: real ? 'real' : 'mock', realAvailable: true, realMissing: [], version: '0.1.0',
+  promptGroups: [{ label: 'Tool & policy', items: PROMPTS.slice(0, 2) }, { label: 'Identity & intent', items: PROMPTS.slice(2, 5) }, { label: 'Model protection', items: PROMPTS.slice(5, 11) }, { label: 'Agent deployment & approval', items: PROMPTS.slice(11) }],
   realByChapter: PROMPTS.map(({ id }) => ({ id, title: id.toUpperCase(), realAvailable: !['c4', 'c5', 'c12', 'c13'].includes(id), realMissing: ['C4_SETTING'], realObject: `lab-${id}`, goDeeper: `https://local.ping-devops.com:8443/${id}-lab/` })) });
 
 function installFetch({ real = false, doorAvailability = false, multipleC14 = false } = {}) {
@@ -38,7 +40,7 @@ function installFetch({ real = false, doorAvailability = false, multipleC14 = fa
       data = { ...info(real), realByChapter: info(real).realByChapter.map((chapter) => doorAvailability && chapter.id === 'c1' ? { ...chapter, realAvailable: door !== 'limited', realMissing: door === 'limited' ? ['PGC_GW_KEY_LAB_AICONTROL_LIMITED'] : [] } : chapter) };
     }
     else if (route === '/api/mode') data = { source: body.source };
-    else if (route.endsWith('/evidence')) { data = new Headers(init.headers).has('x-workspace-id') ? { source: real ? 'real' : 'mock', trace: [], record: { source: real ? 'real' : 'mock', runId: 'run-1', rows: [], coverage: {}, reasons: {}, partial: {}, summary: {}, window: { from: '2026-12-07T10:00:00Z', to: '2026-12-07T10:00:01Z' }, excerpt: true } } : { error: 'run_not_found', message: 'No such run in this workspace and mode.' }; if (!new Headers(init.headers).has('x-workspace-id')) status = 404; }
+    else if (route.endsWith('/evidence')) { data = new Headers(init.headers).has('x-workspace-id') ? { source: real ? 'real' : 'mock', hops: real ? (route === '/api/run/run-c14/evidence' ? storedC14?.hops || C14_RUN.hops : RUN.hops) : [], tokens: [], trace: [], record: { source: real ? 'real' : 'mock', runId: 'run-1', rows: [], coverage: {}, reasons: {}, partial: {}, summary: {}, window: { from: '2026-12-07T10:00:00Z', to: '2026-12-07T10:00:01Z' }, excerpt: true } } : { error: 'run_not_found', message: 'No such run in this workspace and mode.' }; if (!new Headers(init.headers).has('x-workspace-id')) status = 404; }
     else if (route.endsWith('/file') && multipleC14) { data = c14Runs.get(route.split('/').at(-2)) || { error: 'not_found' }; if (data.error) status = 404; }
     else if (route === `/api/run/${C14_RUN.id}/file`) data = storedC14 || C14_RUN;
     else if (route === '/api/run/c14' && body.approvalId) data = storedC14 = C14_RUN_APPROVED;
@@ -60,11 +62,11 @@ function installFetch({ real = false, doorAvailability = false, multipleC14 = fa
   return calls;
 }
 async function ready() {
-  await screen.findByRole('heading', { name: SITE.hero.title });
+  await screen.findByTestId('console-view');
   return waitFor(() => expect(screen.getByTestId('mode-mock')).toHaveAttribute('aria-pressed', 'true'));
 }
 async function realReady() {
-  await screen.findByRole('heading', { name: SITE.hero.title });
+  await screen.findByTestId('console-view');
   await waitFor(() => expect(screen.getByTestId('mode-real')).toHaveAttribute('aria-pressed', 'true'));
 }
 async function submit(prompt) {
@@ -108,17 +110,19 @@ describe('AI Control consumer application', () => {
   beforeEach(() => { window.sessionStorage.clear(); window.localStorage.clear(); });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-  test('site, corner agent, full agent and details keep ONE run and the same server hops in all five views', async () => {
+  test('Console starts directly, groups all prompts and shares one run with Details and all five Evidence views', async () => {
     const calls = installFetch();
     render(<App />);
     await ready();
     expect(document.querySelectorAll('.wtt__chip')).toHaveLength(14);
-    expect(screen.getAllByTestId(/^ca-chip-/)).toHaveLength(3);
+    expect(screen.getByTestId('console-view')).toBeInTheDocument();
+    for (const label of ['Tool & policy', 'Identity & intent', 'Model protection', 'Agent deployment & approval']) expect(screen.getByRole('group', { name: label })).toBeInTheDocument();
+    expect(screen.queryByTestId('evidence-column')).not.toBeInTheDocument();
     await run();
     expect(document.querySelectorAll('.wtt__chip')).toHaveLength(14);
     expect(calls.filter((c) => /^\/api\/run\/c\d+$/.test(c.path)).map((c) => ({ path: c.path, body: c.body.prompt }))).toEqual([{ path: '/api/run/c1', body: PROMPTS[0].text }]);
-    fireEvent.click(screen.getByTestId('site-expand'));
-    expect(screen.queryByTestId('evidence-column')).not.toBeInTheDocument();
+    await screen.findByTestId('tokens-empty'); // the single shared redacted evidence read settled
+    expect(calls.filter((c) => c.path === '/api/run/run-1/evidence')).toHaveLength(1); // redacted Console data, not a run
     fireEvent.click(screen.getByTestId('extra-view-switch'));
     expect(await screen.findByTestId('evidence-column')).toBeInTheDocument();
     expect(document.querySelectorAll('.wtt__chip')).toHaveLength(14);
@@ -132,7 +136,7 @@ describe('AI Control consumer application', () => {
     }
     expect(screen.queryByTestId('toggle-run-record')).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByRole('link', { name: /Go deeper/ })).toHaveAttribute('href', 'https://local.ping-devops.com:8443/c1-lab/');
-    expect(calls.filter((c) => c.path === '/api/run/run-1/evidence')).toHaveLength(0);
+    expect(calls.filter((c) => c.path === '/api/run/run-1/evidence')).toHaveLength(1);
     expect(calls.filter((c) => /^\/api\/run\/c\d+$/.test(c.path))).toHaveLength(1);
     expect(screen.queryByTestId('run-evidence')).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('toggle-run-record'));
@@ -146,7 +150,13 @@ describe('AI Control consumer application', () => {
     fireEvent.click(screen.getByTestId('toggle-run-record'));
     expect(await screen.findByTestId('run-record')).toBeInTheDocument();
     expect(await screen.findByTestId('run-evidence')).toBeInTheDocument();
-    expect(calls.filter((c) => c.path === '/api/run/run-1/evidence')).toHaveLength(2);
+    expect(calls.filter((c) => c.path === '/api/run/run-1/evidence')).toHaveLength(1); // cached data, same request owner
+    fireEvent.click(screen.getByTestId('extra-view-switch'));
+    expect(screen.getByTestId('console-view')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('extra-view-switch'));
+    expect(screen.getByTestId('evidence-column')).toBeInTheDocument();
+    expect(document.querySelectorAll('.agentcol__dock')).toHaveLength(1);
+    expect(calls.filter((c) => c.path === '/api/run/run-1/evidence')).toHaveLength(1);
   });
 
   test('C1 door comparison, C6 guard and C7 detector settings send only their supported controls', async () => {
@@ -216,6 +226,134 @@ describe('AI Control consumer application', () => {
     expect(screen.queryByTestId('story-toggle-story')).not.toBeInTheDocument();
   });
 
+  test('Console prepared tokens stay redacted, explicitly empty and shared with token details', async () => {
+    const calls = installFetch({ real: true });
+    const privateJwt = ['eyJhbGciOiJub25lIn0', 'eyJzdWIiOiJwcml2YXRlIn0', 'signature'].join('.');
+    const upstream = globalThis.fetch.getMockImplementation();
+    globalThis.fetch.mockImplementation(async (url, init) => {
+      if (!String(url).endsWith('/evidence')) return upstream(url, init);
+      calls.push({ path: String(url), method: init.method || 'GET', workspace: new Headers(init.headers).get('x-workspace-id') });
+      return { ok: true, status: 200, json: async () => ({ source: 'real', hops: [{ ...RUN.hops[0], response: { status: 200, body: { access_token: '[redacted token]' } } }], tokens: [
+        { id: 'one', idx: 1, role: 'Access token', raw: null, label: 'REAL', payload: { sub: 'redacted-person' }, header: { alg: 'none' }, seen: [{ n: 1, text: 'sent' }] },
+        { id: 'two', idx: 2, role: 'Access token', raw: null, label: 'REAL', payload: { sub: 'second-redacted-person' }, header: { alg: 'none' }, seen: [{ n: 1, text: 'returned' }] },
+      ], trace: [], record: { source: 'real', runId: 'run-1', rows: [], coverage: {}, reasons: {}, partial: {}, summary: {}, window: {}, excerpt: true } }) };
+    });
+    render(<App />); await realReady(); await run();
+    const token = await screen.findByTestId('console-token-1');
+    expect(token).toHaveTextContent('(REAL)');
+    expect(token).not.toHaveTextContent('MOCK');
+    expect(token).not.toHaveTextContent('Opens its own'); // the retired selector did not unlock raw tokens
+    fireEvent.click(within(token).getByRole('button', { name: 'Expand access token' }));
+    expect(token).toHaveTextContent('redacted-person');
+    expect(document.body).not.toHaveTextContent(privateJwt);
+    fireEvent.click(within(token).getByRole('button', { name: 'Pop out token 1' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('redacted-person');
+    expect(calls.filter((call) => call.path === '/api/run/run-1/evidence')).toHaveLength(1);
+    expect(document.querySelectorAll('.agentcol__dock')).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Exit full screen' }));
+    fireEvent.click(screen.getByTestId('extra-view-switch'));
+    const evidence = await screen.findByTestId('evidence-column');
+    fireEvent.click(within(evidence).getByTestId('evtab-tokens'));
+    expect(within(evidence).getByTestId('token-card-1')).toHaveTextContent('step 1');
+    expect(within(evidence).getByTestId('token-card-2')).toHaveTextContent('step 1');
+    expect(within(evidence).getByTestId('tokens-detail')).toHaveTextContent('redacted-person');
+    fireEvent.click(within(evidence).getByTestId('token-card-2'));
+    expect(within(evidence).getByTestId('tokens-detail')).toHaveTextContent('second-redacted-person');
+    expect(within(evidence).queryByTestId('tokens-empty')).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(privateJwt);
+    expect(calls.filter((call) => /^\/api\/run\/c\d+$/.test(call.path))).toHaveLength(1, 'opening Details and Tokens must not start another run');
+  });
+
+
+  test('Real Console Trace and Details render only the corresponding redacted evidence hops', async () => {
+    const secretMarker = 'raw-real-response-must-never-render';
+    const rawHops = [{ ...RUN.hops[0], response: { status: 200, body: { echoed: secretMarker } } }];
+    const redactedHops = [{ ...RUN.hops[0], response: { status: 200, body: { echoed: '[redacted]' } } }];
+    installFetch({ real: true });
+    const upstream = globalThis.fetch.getMockImplementation();
+    globalThis.fetch.mockImplementation(async (url, init = {}) => {
+      const path = String(url);
+      if (path === '/api/run/c1') return { ok: true, status: 200, json: async () => ({ ...RUN, source: 'real', hops: rawHops }) };
+      if (path === '/api/run/run-1/evidence') return { ok: true, status: 200, json: async () => ({ source: 'real', hops: redactedHops, tokens: [], trace: [], record: { source: 'real', runId: 'run-1', rows: [], coverage: {}, reasons: {}, partial: {}, summary: {}, window: {}, excerpt: true } }) };
+      return upstream(url, init);
+    });
+    render(<App />); await realReady(); await run();
+    expect(await screen.findByTestId('tokens-empty')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Expand step 1' }));
+    expect(screen.getByTestId('console-trace-1')).toHaveTextContent('[redacted]');
+    expect(document.body).not.toHaveTextContent(secretMarker);
+    fireEvent.click(screen.getByRole('button', { name: 'Pop out step 1' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('[redacted]');
+    expect(document.body).not.toHaveTextContent(secretMarker);
+    fireEvent.click(screen.getByRole('button', { name: 'Exit full screen' }));
+    fireEvent.click(screen.getByTestId('extra-view-switch'));
+    await waitFor(() => expect(screen.getByTestId('evidence-count')).toHaveTextContent('1 of 1 hops'));
+    expect(await screen.findByTestId('evidence-column')).toHaveTextContent('[redacted]');
+    expect(document.body).not.toHaveTextContent(secretMarker);
+  });
+
+  test('Real transcript steps wait for matching prepared evidence instead of rendering raw run hops', async () => {
+    const secretMarker = 'raw-real-query-must-never-render';
+    const rawHops = [{ ...RUN.hops[0], request: { ...RUN.hops[0].request, url: `https://gateway.invalid/card?credential=${secretMarker}` } }];
+    const redactedHops = [{ ...RUN.hops[0], request: { ...RUN.hops[0].request, url: 'https://gateway.invalid/card?credential=[redacted]' } }];
+    installFetch({ real: true });
+    const upstream = globalThis.fetch.getMockImplementation();
+    let releaseEvidence;
+    let prepareEvidence;
+    const prepared = new Promise((resolve) => { prepareEvidence = resolve; });
+    globalThis.fetch.mockImplementation(async (url, init = {}) => {
+      const path = String(url);
+      if (path === '/api/run/c1') {
+        fireEvent.click(screen.getByRole('switch', { name: 'Show each step' }));
+        return { ok: true, status: 200, json: async () => ({ ...RUN, source: 'real', hops: rawHops }) };
+      }
+      if (path === '/api/run/run-1/evidence') {
+        releaseEvidence = () => prepareEvidence({ ok: true, status: 200, json: async () => ({ source: 'real', hops: redactedHops, tokens: [], trace: [], record: { source: 'real', runId: 'run-1', rows: [], coverage: {}, reasons: {}, partial: {}, summary: {}, window: {}, excerpt: true } }) });
+        return prepared;
+      }
+      return upstream(url, init);
+    });
+    render(<App />); await realReady();
+    await run();
+    expect(screen.queryByTestId('turn-steps')).not.toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Show each step' })).toBeChecked();
+    expect(document.body).not.toHaveTextContent(secretMarker);
+    await act(async () => { releaseEvidence(); await prepared; });
+    expect(await screen.findByTestId('turn-steps')).toHaveTextContent('credential=[redacted]');
+    expect(document.body).not.toHaveTextContent(secretMarker);
+  });
+
+  test('Console opens no consumer landing or Classic view, including retired URL and storage choices', async () => {
+    sessionStorage.setItem('agentRun.console:ai-control', JSON.stringify('classic'));
+    history.replaceState({}, '', '/?classic=1&full=1');
+    installFetch(); render(<App />); await ready();
+    expect(screen.getByTestId('console-view')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Back to site/ })).not.toBeInTheDocument();
+    expect(document.querySelector('.site-hero')).toBeNull();
+    expect(screen.queryByText('Classic view')).not.toBeInTheDocument();
+  });
+
+  test('Story uses a real Console assistant target, and its adapter preserves the starting Console', async () => {
+    const { createAutoHost } = await import('./story/autoHost.js');
+    const { ConsoleStoryApi } = await import('./storySite.js');
+    const calls = installFetch(); render(<App />); await ready();
+    let view = 'console';
+    const liveApi = () => ConsoleStoryApi({ view, setView: (next) => { view = next; }, onAsk: () => { throw new Error('a view move cannot start a run'); }, story: { mode: 'mock', modeKnown: true, runHops: () => [] }, busy: false });
+    const host = createAutoHost({ api: liveApi, site: STORY_SITE, prompts: PROMPTS, isVisible: () => true });
+    const first = host.steps.find((step) => step.key === 'assistant');
+    await act(async () => { await first.before(); });
+    expect(view).toBe('console');
+    expect(first.target()).toBe(screen.getByRole('region', { name: 'Chat' }));
+    expect(host.steps.find((step) => step.key === 'ask-1').target()).toBe(screen.getByTestId('composer-input'));
+    await act(async () => { await host.steps.find((step) => step.key === 'ask-2').before(); });
+    expect(view).toBe('details');
+    await act(async () => { await host.steps.find((step) => step.key === 'close').before(); });
+    expect(view).toBe('console');
+    expect(host.startView).toBe('console');
+    expect(calls.filter((call) => /^\/api\/run\/c\d+$/.test(call.path))).toHaveLength(0);
+  });
+
   test('real mode disables Story and keeps the Real state, never replacing it with Mock', async () => {
     const calls = installFetch({ real: true });
     window.localStorage.setItem('ai-control.story.view', 'story');
@@ -260,8 +398,8 @@ describe('AI Control consumer application', () => {
   test('a remembered-on Run record toggle and its evidence agree immediately after remount', async () => {
     const calls = installFetch();
     const page = render(<App />); await ready(); await run();
-    fireEvent.click(screen.getByTestId('site-expand')); fireEvent.click(screen.getByTestId('extra-view-switch'));
-    fireEvent.click(screen.getByTestId('toggle-run-record'));
+    fireEvent.click(screen.getByTestId('extra-view-switch'));
+    fireEvent.click(await screen.findByTestId('toggle-run-record'));
     expect(await screen.findByTestId('run-evidence')).toBeInTheDocument();
     expect(calls.filter((call) => call.path === '/api/run/run-1/evidence')).toHaveLength(1);
     page.unmount(); render(<App />);
@@ -299,7 +437,7 @@ describe('AI Control consumer application', () => {
     expect(screen.getByTestId('c14-approval')).toHaveTextContent('Approver');
     expect(screen.getByTestId('c14-approval')).toHaveTextContent('SearchIndexTool for ZRH-204');
     expect(calls.filter((c) => c.path === '/api/run/c14')).toHaveLength(1);
-    fireEvent.click(screen.getByTestId('site-expand'));
+    expect(screen.getByTestId('console-view')).toBeInTheDocument();
     expect(screen.getByTestId('c14-approval')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('extra-view-switch'));
     expect(screen.getByTestId('c14-approval')).toBeInTheDocument();
@@ -334,21 +472,24 @@ describe('AI Control consumer application', () => {
     });
     render(<App />); await realReady(); await run(PROMPTS.at(-1).text);
     fireEvent.click(await screen.findByTestId('c14-retry'));
+    await screen.findByTestId('tokens-empty');
     await waitFor(() => expect(screen.getByTestId('turn-answer-text')).toHaveTextContent('The chapter is incomplete: The retry gateway could not be reached.'));
     expect(screen.getByRole('alert')).toHaveTextContent('The run is incomplete. The retry gateway could not be reached.');
     expect(screen.getByTestId('c14-approval')).toHaveTextContent('Single-use approval consumed');
     expect(globalThis.fetch.mock.calls.filter(([url, init]) => url === '/api/run/c14' && JSON.parse(init.body).approvalId)).toHaveLength(1);
     fireEvent.click(screen.getByTestId('extra-view-switch'));
-    fireEvent.click(screen.getByTestId('toggle-run-record'));
+    fireEvent.click(await screen.findByTestId('toggle-run-record'));
     expect(await screen.findByTestId('run-evidence')).toBeInTheDocument();
     const evidence = calls.filter((call) => call.path.endsWith('/evidence'));
-    expect(evidence).toHaveLength(1); expect(evidence[0].workspace).toBe(window.sessionStorage.getItem('ai-control.workspace'));
+    expect(evidence).toHaveLength(2); // initial hold and retry warning; Details shares the latest already-loaded evidence
+    expect(evidence.every((call) => call.path === '/api/run/run-c14/evidence')).toBe(true);
+    expect(evidence.every((call) => call.workspace === window.sessionStorage.getItem('ai-control.workspace'))).toBe(true);
   });
 
   test('C14 same-run Evidence reveals the stored Slack reference, decision and retry after the original hold', async () => {
     const calls = installFetch();
     render(<App />); await ready(); await run(PROMPTS.at(-1).text);
-    fireEvent.click(screen.getByTestId('site-expand')); fireEvent.click(screen.getByTestId('extra-view-switch'));
+    fireEvent.click(screen.getByTestId('extra-view-switch'));
     await waitFor(() => expect(screen.getByTestId('evidence-count')).toHaveTextContent('1 of 2 hops'));
     fireEvent.click(screen.getByTestId('c14-deny'));
     await waitFor(() => expect(screen.getByTestId('evidence-count')).toHaveTextContent('3 of 3 hops'));
@@ -374,8 +515,9 @@ describe('AI Control consumer application', () => {
       return upstream(url, init);
     });
     render(<App />); await realReady(); await run(PROMPTS.at(-1).text);
-    fireEvent.click(screen.getByTestId('site-expand')); fireEvent.click(screen.getByTestId('extra-view-switch'));
-    fireEvent.click(screen.getByTestId('toggle-run-record')); expect(await screen.findByTestId('run-evidence')).toBeInTheDocument();
+    await screen.findByTestId('tokens-empty');
+    fireEvent.click(screen.getByTestId('extra-view-switch'));
+    fireEvent.click(await screen.findByTestId('toggle-run-record')); expect(await screen.findByTestId('run-evidence')).toBeInTheDocument();
     expect(globalThis.fetch.mock.calls.filter(([url]) => String(url).endsWith('/evidence'))).toHaveLength(1);
     fireEvent.click(screen.getByTestId('c14-retry'));
     await act(async () => {});
@@ -464,7 +606,6 @@ describe('AI Control consumer application', () => {
     const runId = window.sessionStorage.getItem('ai-control.c14.run');
     page.unmount(); render(<App />); await ready();
     expect(await screen.findByTestId('c14-approval')).toHaveTextContent('Jordan Lee');
-    fireEvent.click(screen.getByTestId('site-expand'));
     fireEvent.click(screen.getByTestId('extra-view-switch'));
     expect(await screen.findByTestId('active-run-id')).toHaveTextContent(runId);
     expect(calls.filter((c) => c.path === `/api/run/${C14_RUN.id}/file`)).toHaveLength(1);
@@ -580,6 +721,8 @@ describe('AI Control consumer application', () => {
       await waitFor(() => expect(delayed.requested()).toBe(true));
       expect(screen.getByTestId('start-over')).toBeEnabled();
       fireEvent.click(screen.getByTestId('start-over'));
+      await act(async () => {}); // the pinned denyFailed branch is intentionally asynchronous
+      fireEvent.click(screen.getByTestId('start-over'));
       expect(screen.queryByTestId('c14-approval')).not.toBeInTheDocument();
       expect(screen.getByTestId('composer-input')).toBeEnabled();
       await act(async () => { delayed.release(); });
@@ -632,6 +775,8 @@ describe('AI Control consumer application', () => {
     });
     render(<App />); await realReady(); await run(PROMPTS.at(-1).text);
     fireEvent.click(screen.getByTestId('c14-retry')); await waitFor(() => expect(delayed.requested()).toBe(true));
+    fireEvent.click(screen.getByTestId('start-over'));
+    await act(async () => {});
     fireEvent.click(screen.getByTestId('start-over'));
     await run(PROMPTS.at(-1).text);
     expect(screen.getByTestId('c14-retry')).toBeEnabled();
@@ -700,7 +845,6 @@ describe('AI Control consumer application', () => {
     sessionStorage.setItem('agent-run.chat:ai-control', JSON.stringify({ v: 1, turns: [{ said: 'First prompt', ucId: 'c14', status: 'done', text: first.text }, { said: 'Second prompt', ucId: 'c14', status: 'done', interrupted: true }] }));
     render(<App />); await ready();
     expect(await screen.findByTestId('c14-approval')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('site-expand'));
     fireEvent.click(screen.getByRole('switch', { name: 'Show each step' }));
     expect(screen.getAllByTestId('turn-steps')).toHaveLength(2);
     expect(screen.getAllByTestId('turn-steps')[1]).toHaveTextContent('The observed retry completed');

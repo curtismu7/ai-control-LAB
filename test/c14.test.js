@@ -2,7 +2,7 @@ import test, { after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../server/src/app.js';
 import { installNetguard } from '../server/src/netguard.js';
-import { CHAPTER_PROMPTS } from '../web/src/site.js';
+import { CHAPTER_PROMPTS } from '../server/src/chapters/prompts.js';
 
 let currentTime = new Date();
 const app = createApp({ env: { NODE_ENV: 'test', AIC_HITL_TTL_MS: '120000' }, now: () => currentTime });

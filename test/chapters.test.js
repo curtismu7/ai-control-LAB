@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CHAPTERS, mockChapter, matchPrompt } from '../server/src/chapters/index.js';
-import { PROMPTS } from '../web/src/site.js';
+import { PROMPTS } from '../server/src/chapters/prompts.js';
 import { buildAutoStory } from '../server/src/story/autoScript.js';
 
 for (const chapter of CHAPTERS) {

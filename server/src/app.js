@@ -2,15 +2,12 @@ import express from 'express';
 import { existsSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { createRequire } from 'node:module';
 import { installNetguard } from './netguard.js';
-const require = createRequire(import.meta.url);
-const SITE_PROMPTS = require('../../web/src/site.js').PROMPTS;
-const SITE = { story: { header: 'AI Control: one PingAir day', lead: 'One personal assistant. Fourteen clear boundaries across one travel day.' } };
+import { CHAPTER_PROMPTS, PROMPTS, PROMPT_GROUPS, STORY_SITE } from './chapters/prompts.js';
 import { defaultAllowedHosts, hostGuard, writeGuard } from './guards.js';
 import { REAL_SETTING_NAMES, CHAPTERS, DEFINITIONS, chapterMetadata, matchPrompt, mockChapter, realChapter } from './chapters/index.js';
 import { storyRoute } from './storyRoute.js';
-import { runRecord, gatewayTrace } from './runEvidence.js';
+import { preparedEvidence } from './runEvidence.js';
 
 export const PORT = 7854;
 export const VERSION = '0.1.0';
@@ -34,9 +31,9 @@ export function createApp({ env = process.env, fetchImpl = globalThis.fetch, rea
   app.use(hostGuard(new Set([...defaultAllowedHosts(PORT), ...String(env.LAB_ALLOWED_HOSTS || '').split(',').filter(Boolean)]), env.PORT || PORT));
   app.use('/api', writeGuard);
   app.get('/api/health', (_req, res) => res.json({ schema: 'demo-health/1', id: 'ai-control-lab', name: 'AI Control features: one PingAir day', version: VERSION, state: 'ready', connectivity: 'offline', checkedAt: new Date().toISOString() }));
-  app.get('/api/info', (req, res) => { const w = workspace(req); const realByChapter = chapterMetadata(env, { door: req.query.door }); const realMissing = [...new Set(realByChapter.filter((chapter) => !chapter.realAvailable).flatMap((chapter) => chapter.realMissing))]; res.json({ source: w.source, realAvailable: realByChapter.every((chapter) => chapter.realAvailable), realMissing, realHelp: 'Real is owner-only: configure every chapter in this lab’s own .env (names in .env.example).', realByChapter, version: VERSION }); });
+  app.get('/api/info', (req, res) => { const w = workspace(req); const realByChapter = chapterMetadata(env, { door: req.query.door }); const realMissing = [...new Set(realByChapter.filter((chapter) => !chapter.realAvailable).flatMap((chapter) => chapter.realMissing))]; res.json({ source: w.source, realAvailable: realByChapter.every((chapter) => chapter.realAvailable), realMissing, realHelp: 'Real is owner-only: configure every chapter in this lab’s own .env (names in .env.example).', realByChapter, promptGroups: PROMPT_GROUPS, version: VERSION }); });
   app.get('/api/chapters', (_req, res) => res.json({ chapters: CHAPTERS.map(({ id, title, prompt, sourceLab, goDeeper }) => ({ id, title, prompt: prompt.text, sourceLab, goDeeper })) }));
-  app.get('/api/story', (_req, res) => res.json(storyRoute({ site: SITE, prompts: SITE_PROMPTS, runs: SITE_PROMPTS.map((prompt) => mockChapter(prompt.id).hops) })));
+  app.get('/api/story', (_req, res) => res.json(storyRoute({ site: STORY_SITE, prompts: PROMPTS, runs: PROMPTS.map((prompt) => mockChapter(prompt.id).hops) })));
   app.post('/api/mode', (req, res) => {
     const w = workspace(req); const source = req.body?.source;
     if (!['mock', 'real'].includes(source) || Object.keys(req.body ?? {}).length !== 1) return res.status(400).json({ error: 'bad_mode', message: 'Send exactly { source: "mock" | "real" }.' });
@@ -50,7 +47,7 @@ export function createApp({ env = process.env, fetchImpl = globalThis.fetch, rea
     if (w.realRunning) return res.status(409).json({ error: 'run_in_progress', message: 'A Real run is in progress. Wait for it rather than starting another.' });
     if (!CHAPTERS.some((chapter) => chapter.id === req.params.id)) return next(Object.assign(new Error('Choose c1 through c14.'), { status: 404, code: 'unknown_chapter' }));
     if (req.body?.settings && (typeof req.body.settings !== 'object' || Array.isArray(req.body.settings))) return res.status(400).json({ error: 'bad_settings', message: 'Settings must be a JSON object.' });
-    if (req.params.id === 'c14' && req.body?.prompt !== SITE_PROMPTS.find((prompt) => prompt.id === 'c14')?.text) return res.status(400).json({ error: 'bad_prompt', message: 'C14 requires its exact configured SearchIndexTool prompt.' });
+    if (req.params.id === 'c14' && req.body?.prompt !== CHAPTER_PROMPTS.c14) return res.status(400).json({ error: 'bad_prompt', message: 'C14 requires its exact configured SearchIndexTool prompt.' });
     if (w.source === 'real') w.realRunning = true;
     try {
       const startedAt = new Date().toISOString();
@@ -159,7 +156,7 @@ export function createApp({ env = process.env, fetchImpl = globalThis.fetch, rea
     try {
       const w = workspace(req); const run = w.runs.find((item) => item.id === req.params.id);
       if (!run) return res.status(404).json({ error: 'run_not_found', message: 'No such run in this workspace and mode.' });
-      res.json({ source: w.source, trace: gatewayTrace(run), record: await runRecord(run) });
+      res.json({ source: w.source, ...await preparedEvidence(run) });
     } catch (error) { next(error); }
   });
   app.get('/api/shelf', (_req, res) => res.json({ shelfUrl: env.SHELF_URL || 'https://local.ping-devops.com:8443/' }));

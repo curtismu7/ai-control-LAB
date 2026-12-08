@@ -1,7 +1,7 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../server/src/app.js';
-import { CHAPTER_PROMPTS } from '../web/src/site.js';
+import { CHAPTER_PROMPTS } from '../server/src/chapters/prompts.js';
 const server = createApp({ env: { NODE_ENV: 'test' } }).listen(0, '127.0.0.1');
 await new Promise((resolve) => server.once('listening', resolve));
 after(() => new Promise((resolve) => server.close(resolve)));

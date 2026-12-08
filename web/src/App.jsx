@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import ConsumerViews from './agent-run/ConsumerViews.jsx';
+import ConsoleViews from './ConsoleViews.jsx';
 import AgentColumn from './agent-run/AgentColumn.jsx';
 import EvidenceColumn from './agent-run/EvidenceColumn.jsx';
 import useRevealedHops from './agent-run/useRevealedHops.js';
@@ -9,16 +9,15 @@ import { governanceOf } from './agent-run/governance.js';
 import ModeModal from './mode-modal/ModeModal.jsx';
 import { applyFontSize } from './top-menu/TopMenu.jsx';
 import JsonPane from './components/JsonPane.jsx';
-import RunEvidence from './RunEvidence.jsx';
+import RunEvidence, { useRunEvidence } from './RunEvidence.jsx';
 import { request, post } from './api.js';
 import C14Approval from './C14Approval.jsx';
 import { readView } from './story/StoryToggle.jsx';
 import { loadChat, saveChat } from './agent-run/chatResume.js';
-function SharedRunRecord({ run, source, enabled }) {
-  return <RunEvidence run={run} source={source} enabled={enabled} runRecordOn={enabled} />;
+import { STORY_SITE } from './storySite.js';
+function SharedRunRecord({ evidence, source, enabled }) {
+  return <RunEvidence evidence={evidence} source={source} enabled={enabled} runRecordOn={enabled} />;
 }
-
-import SITE, { PROMPTS } from './site.js';
 
 const LAB_ID = 'ai-control';
 const USER = 'alex.morgan';
@@ -41,7 +40,7 @@ function c14History(retainedTurns, runIds) {
   return runIds.slice(-count).map((runId, index) => ({ runId, index }));
 }
 function Agent({ prompts, ask, panel, ...props }) {
-  return <AgentColumn {...props} panel={panel} chips={{ label: 'What to type · one PingAir day', tryNext: false, items: prompts.map((p) => ({ id: p.id, text: p.verbatim, title: `${p.id.toUpperCase()} ${p.title}`, onPick: () => ask(p.verbatim, p) })) }} />;
+  return <AgentColumn {...props} panel={panel} chips={{ label: 'What to type · one PingAir day', tryNext: false, items: prompts.map((p) => ({ id: p.id, text: p.text, title: `${p.id.toUpperCase()} ${p.title}`, onPick: () => ask(p.text, p) })) }} />;
 }
 
 function ChapterSettings({ chapter, source, settings, onChange, onRerun, busy = false, guardOff = false }) {
@@ -108,6 +107,20 @@ export default function App() {
   useEffect(() => () => evidenceObserver.current?.disconnect(), []);
   const chapterInfo = info?.realByChapter?.find((c) => c.id === currentChapter);
   const activeRun = activeRunId ? runs[activeRunId] : null;
+  const runEvidence = useRunEvidence(activeRun, activeRun?.source || mode);
+  // Original Real response hops may retain adapter evidence needed server-side to discover tokens.
+  // Only the separately prepared, redacted hop collection reaches browser evidence views.
+  const evidenceHops = activeRun?.source === 'real'
+    ? (runEvidence.id === activeRun.id && Array.isArray(runEvidence.data?.hops) ? runEvidence.data.hops : [])
+    : activeRun?.hops || [];
+  // Details' pinned TokensView discovers decoded {header, payload} objects in hops. Reuse only
+  // those server-prepared safe fields; keep each token distinct even when first seen on one hop.
+  const preparedTokens = activeRun && runEvidence.id === activeRun.id ? runEvidence.data?.tokens || [] : [];
+  const detailEvidenceHops = evidenceHops.map((hop) => {
+    const tokens = preparedTokens.filter((token) => token.header && token.payload && token.seen?.[0]?.n === hop.n);
+    return tokens.length ? { ...hop, response: { ...hop.response, preparedTokens: Object.fromEntries(tokens.map((token, index) => [`token${index + 1}`, { header: token.header, payload: token.payload }])) } } : hop;
+  });
+
   const chapter = activeRun ? info?.realByChapter?.find((c) => c.id === activeRun.chapter) : chapterInfo;
   const restoredC14 = useRef(false);
   const restoringC14 = useRef(true);
@@ -156,7 +169,7 @@ export default function App() {
       // Only safe run ids are saved. GET supplies actual recorded evidence; no held call ever automatically replays.
       setTurns((old) => old.map((turn) => {
         const link = links.find((item) => item.turnId === turn.id);
-        return link ? { ...turn, working: false, status: link.run.runWarning ? 'error' : 'done', text: link.run.runWarning ? `The chapter is incomplete: ${link.run.runWarning} Open Evidence to inspect the preserved earlier exchanges.` : link.run.text, outcome: link.run.decision?.outcome, steps: link.run.hops, governance: governanceOf(link.run.hops) } : turn;
+        return link ? { ...turn, working: false, status: link.run.runWarning ? 'error' : 'done', text: link.run.runWarning ? `The chapter is incomplete: ${link.run.runWarning} Open Evidence to inspect the preserved earlier exchanges.` : link.run.text, outcome: link.run.decision?.outcome, steps: link.run.source === 'real' ? [] : link.run.hops, governance: governanceOf(link.run.hops) } : turn;
       }));
       const latest = links.findLast((link) => link.run.id === run.id) || links.at(-1);
       if (latest) { setActiveRunId(latest.run.id); setCurrentChapter('c14'); }
@@ -219,7 +232,7 @@ export default function App() {
       setTurnRuns((old) => ({ ...old, [turnId]: result.id }));
       setActiveRunId(result.id);
       if (result.runWarning) setModeError(`The run is incomplete. ${result.runWarning} Earlier refusals remain visible in Evidence.`);
-      setTurns((old) => old.map((t) => t.id === turnId ? { ...t, working: false, status: result.runWarning ? 'error' : 'done', text: result.runWarning ? `The chapter is incomplete: ${result.runWarning} Open Evidence to inspect the preserved earlier exchanges.` : result.text, outcome: result.decision?.outcome, governance: governanceOf(result.hops), steps: result.hops } : t));
+      setTurns((old) => old.map((t) => t.id === turnId ? { ...t, working: false, status: result.runWarning ? 'error' : 'done', text: result.runWarning ? `The chapter is incomplete: ${result.runWarning} Open Evidence to inspect the preserved earlier exchanges.` : result.text, outcome: result.decision?.outcome, governance: governanceOf(result.hops), steps: result.source === 'real' ? [] : result.hops } : t));
     } catch (error) {
       if (generation.current !== localGeneration) return;
       setTurns((old) => old.map((t) => t.id === turnId ? { ...t, working: false, status: 'error', text: `The chapter could not run: ${error.message}` } : t));
@@ -230,7 +243,7 @@ export default function App() {
     setRuns((old) => ({ ...old, [run.id]: { ...run, ...(run.chapter === 'c14' && run.hold?.status && run.hold.status !== 'pending' ? { decisionResolved: true } : {}) } })); setActiveRunId(run.id); setSelected(null);
     setDecisionError('');
     if (run.runWarning) setModeError(`The run is incomplete. ${run.runWarning} Earlier refusals remain visible in Evidence.`);
-    if (linkedTurn) setTurns((old) => old.map((turn) => turn.id === linkedTurn ? { ...turn, working: false, status: run.runWarning ? 'error' : 'done', text: run.runWarning ? `The chapter is incomplete: ${run.runWarning} Open Evidence to inspect the preserved earlier exchanges.` : run.text, outcome: run.decision?.outcome, governance: governanceOf(run.hops), steps: run.hops } : turn));
+    if (linkedTurn) setTurns((old) => old.map((turn) => turn.id === linkedTurn ? { ...turn, working: false, status: run.runWarning ? 'error' : 'done', text: run.runWarning ? `The chapter is incomplete: ${run.runWarning} Open Evidence to inspect the preserved earlier exchanges.` : run.text, outcome: run.decision?.outcome, governance: governanceOf(run.hops), steps: run.source === 'real' ? [] : run.hops } : turn));
   }
   async function decideC14(decision) {
     if (decisionBusy || !activeRun?.hold || activeRun.source !== 'mock') return;
@@ -252,7 +265,7 @@ export default function App() {
     const current = () => mounted.current && generation.current === localGeneration;
     setDecisionBusy(true); setDecisionError('');
     try {
-      const run = await post('/api/run/c14', { prompt: PROMPTS.find((item) => item.id === 'c14').text, settings: {}, approvalId });
+      const run = await post('/api/run/c14', { prompt: prompts.find((item) => item.id === 'c14').text, settings: {}, approvalId });
       if (current()) acceptHitlRun(run);
     } catch (error) {
       if (!current()) return;
@@ -262,7 +275,7 @@ export default function App() {
   }
   async function ask(text, knownPrompt = null) {
     if (busy || !modeKnown) return;
-    const hit = knownPrompt || PROMPTS.find((p) => p.text === String(text).trim());
+    const hit = knownPrompt || prompts.find((p) => p.text === String(text).trim());
     if (mode !== 'mock' && !info?.realByChapter?.find((c) => c.id === (hit?.id || currentChapter))?.realAvailable) {
       const c = info?.realByChapter?.find((item) => item.id === (hit?.id || currentChapter));
       setTurns((old) => [...old, { id: newId(), you: text, status: 'refused', text: `Real is unavailable for ${c?.id?.toUpperCase() || 'this chapter'}. ${c?.blocked ? `BLOCKED: ${c.blocked}.` : `Configure ${(c?.realMissing || []).join(', ')}.`}` }]);
@@ -280,8 +293,16 @@ export default function App() {
     ? activeRun.hops.map((hop, index) => index === activeRun.hops.findIndex((item) => item.verdict === 'held') ? { ...hop, verdict: 'info' } : hop)
     : activeRun?.hops || [];
   const live = useRevealedHops({ hops: revealHops, runKey: activeRunId || '', animate: Boolean(activeRun?.fresh) });
+  const evidenceShown = live.shown.map((hop) => detailEvidenceHops.find((prepared) => prepared.n === hop.n)).filter(Boolean);
   const working = busy || live.playing;
-  const visibleTurns = turns.map((t) => ({ ...t, working: t.working || (turnRuns[t.id] === activeRunId && live.playing), ...(turnRuns[t.id] === activeRunId && activeRun?.chapter === 'c14' && (activeRun.hold?.status || decisionError || activeRun.hold?.refusals?.length) ? { extra: <C14Approval run={activeRun} busy={decisionBusy} error={decisionError} onDecision={decideC14} onRetry={retryC14} /> } : {}) }));
+  const visibleTurns = turns.map((t) => {
+    const run = runs[turnRuns[t.id]];
+    // Raw Real hops remain server evidence, never transcript props. Match the selected reveal
+    // by hop number; another turn's safe steps remain intact while a newer run is selected.
+    const preparedSteps = run?.source === 'real' && run.id === activeRunId
+      ? live.shown.map((hop) => detailEvidenceHops.find((prepared) => prepared.n === hop.n)).filter(Boolean) : null;
+    return { ...t, working: t.working || (turnRuns[t.id] === activeRunId && live.playing), ...(run?.source === 'real' ? { steps: preparedSteps || [] } : {}), ...(turnRuns[t.id] === activeRunId && activeRun?.chapter === 'c14' && (activeRun.hold?.status || decisionError || activeRun.hold?.refusals?.length) ? { extra: <C14Approval run={activeRun} busy={decisionBusy} error={decisionError} onDecision={decideC14} onRetry={retryC14} /> } : {}) };
+  });
   const startOver = () => {
     if (visibleTurns.some((t) => t.working)) return;
     generation.current += 1;
@@ -299,18 +320,19 @@ export default function App() {
     catch (error) { setInfo(previous); setModeError(error.message); }
   };
   const realHint = info?.realAvailable ? 'Real calls only the selected chapter’s configured upstream. Missing or blocked chapters return evidence, not a simulated success.' : `Real is not configured. Mock keeps working. Missing settings: ${(info?.realMissing || []).join(', ')}`;
-  const prompts = PROMPTS.map((p) => ({ ...p, verbatim: p.text }));
+  const prompts = (info?.promptGroups || []).flatMap((group) => group.items.map((prompt) => ({ ...prompt, category: group.label })));
   // The shared control owns its preference; the adapter observes its public aria-pressed state on remount and activation.
-  const evidence = <div className="aic-evidence-host" ref={evidenceRef}><EvidenceColumn labId={LAB_ID} hops={activeRun?.hops || []} shown={live.shown} selected={selected} onSelect={(n) => setSelected(n)} onCloseDetail={() => setSelected(null)} decision={busy ? null : activeRun?.decision} started={Boolean(activeRun)} working={working} JsonView={JsonPane} runKey={activeRunId || ''} onReplay={live.replay} onSkip={live.skip} saveTurns={turns.filter((t) => turnRuns[t.id] === activeRunId)} stale={!busy && turns.length > 0 && !activeRun ? 'empty' : false}
-    lead={<div className="aic-evidence-lead">{activeRun && <p><strong>{activeRun.title}</strong> · {activeRun.control} · <span data-testid="active-run-id">Run {activeRun.id}</span></p>}{activeRun?.goDeeper && <a href={activeRun.goDeeper} target="_blank" rel="noreferrer">Go deeper: {chapter?.sourceLab || 'source lab'} ↗</a>}</div>}><SharedRunRecord run={activeRun} source={mode} enabled={runRecordOn} /></EvidenceColumn></div>;
+  const evidence = <div className="aic-evidence-host" ref={evidenceRef}><EvidenceColumn labId={LAB_ID} hops={detailEvidenceHops} shown={evidenceShown} selected={selected} onSelect={(n) => setSelected(n)} onCloseDetail={() => setSelected(null)} decision={busy ? null : activeRun?.decision} started={Boolean(activeRun)} working={working} JsonView={JsonPane} runKey={activeRunId || ''} onReplay={live.replay} onSkip={live.skip} saveTurns={turns.filter((t) => turnRuns[t.id] === activeRunId)} stale={!busy && turns.length > 0 && !activeRun ? 'empty' : false}
+    lead={<div className="aic-evidence-lead">{activeRun && <p><strong>{activeRun.title}</strong> · {activeRun.control} · <span data-testid="active-run-id">Run {activeRun.id}</span></p>}{activeRun?.goDeeper && <a href={activeRun.goDeeper} target="_blank" rel="noreferrer">Go deeper: {chapter?.sourceLab || 'source lab'} ↗</a>}</div>}><SharedRunRecord evidence={runEvidence} source={mode} enabled={runRecordOn} /></EvidenceColumn></div>;
   const agent = <Agent prompts={prompts} ask={ask} agent={{ initials: 'PA', name: 'Personal agent', actingFor: 'Alex Morgan' }} status={busy ? 'running' : activeRun?.decision?.outcome === 'DENY' ? 'refused' : 'ready'} now={nowOf(live)} turns={visibleTurns} live={live} scrollKey={turns.length}
-    chips={{ label: 'What to type · one PingAir day', tryNext: false, items: prompts.map((p) => ({ id: p.id, text: p.verbatim, title: p.text, onPick: () => ask(p.verbatim, p) })) }}
-    composer={{ kind: 'chat', onSubmit: ask, running: busy, maxLength: 10240, placeholder: 'Choose a chapter prompt or ask your travel assistant…' }} panel={<ChapterSettings chapter={{ id: currentChapter, title: info?.realByChapter?.find((c) => c.id === currentChapter)?.title || 'MCP: allow all, allow some, block' }} source={mode} guardOff={currentChapter === 'c6' && activeRun?.chapter === 'c6' && turns.some((turn) => turnRuns[turn.id] === activeRunId && turn.ucId === 'c6' && turn.settings?.ai_guard === 'off' && turn.status === 'done' && activeRun?.hops?.some((hop) => hop.kind === 'guard-check' && hop.response?.body?.action === 'uninspected'))} settings={settings} onChange={setSettings} busy={busy} onRerun={() => { const p = PROMPTS.find((item) => item.id === currentChapter); if (p) ask(p.text, p); }} />} />;
+    chips={{ label: 'What to type · one PingAir day', tryNext: false, items: prompts.map((p) => ({ id: p.id, text: p.text, title: p.title, onPick: () => ask(p.text, p) })) }}
+    composer={{ kind: 'chat', onSubmit: ask, running: busy, maxLength: 10240, placeholder: 'Choose a chapter prompt or ask your travel assistant…' }} panel={<ChapterSettings chapter={{ id: currentChapter, title: info?.realByChapter?.find((c) => c.id === currentChapter)?.title || 'MCP: allow all, allow some, block' }} source={mode} guardOff={currentChapter === 'c6' && activeRun?.chapter === 'c6' && turns.some((turn) => turnRuns[turn.id] === activeRunId && turn.ucId === 'c6' && turn.settings?.ai_guard === 'off' && turn.status === 'done' && activeRun?.hops?.some((hop) => hop.kind === 'guard-check' && hop.response?.body?.action === 'uninspected'))} settings={settings} onChange={setSettings} busy={busy} onRerun={() => { const p = prompts.find((item) => item.id === currentChapter); if (p) ask(p.text, p); }} />} />;
   return <>
-    <ConsumerViews labId={LAB_ID} site={SITE} user={USER} prompts={prompts} busy={busy || !modeKnown} onAsk={ask} agent={agent}
+    <ConsoleViews labId={LAB_ID} site={STORY_SITE} user={USER} prompts={prompts} busy={busy || !modeKnown} onAsk={ask} agent={agent}
       shellBar={{ brand: { mark: 'PA', name: 'AI Control · PingAir', href: '#' }, mode: { value: mode || 'mock', onChange: chooseMode, realAvailable: info?.realAvailable === true, realHint }, theme: { value: theme, onChange: setTheme }, fontSize: { value: fontSize, onChange: setFontSize }, onReset: () => { if (window.confirm('Reset the lab? This clears the conversation and its shown evidence.')) startOver(); }, version: `v${info?.version || '0.1.0'}` }}
       layoutProps={{ onStartOver: startOver, denyHeld: async () => false, heldAt: 'the configured AI Control product', evidence }}
       details={(slot) => <main className="page aic-work" id="main"><h1 className="sr-only">One PingAir day: agent and evidence</h1>{slot}</main>}
+      run={{ id: activeRun?.id || null, hops: evidenceHops, shown: evidenceShown, live, selected, onSelect: setSelected, mode: mode || 'mock', runKey: activeRunId || '', JsonView: JsonPane, tokens: runEvidence.data?.tokens || [], evidenceReady: Boolean(runEvidence.data), error: runEvidence.error }}
       story={mode === 'mock' ? { runHops: () => activeRun?.hops || [], held: false, answerHold: () => false, mode, modeKnown } : null}
       overlays={<><ModeModal mode={mode} storageKey="aic-mode" lines={MODE_LINES} suppress={mode === 'mock' && storyOn} />{(modeError || restoreError) && <p className="notice aic-mode-error" role="alert">{modeError}{restoreError}</p>}</>} />
   </>;

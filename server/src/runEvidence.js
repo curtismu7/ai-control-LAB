@@ -1,5 +1,32 @@
 import { createRunObservability } from './runObservability.js';
 import { mockTrace, realTrace, failureTrace } from './gatewayTrace.js';
+import { tokensOf } from '../../web/src/agent-run/tokenChain.js';
+
+const SECRET_NAME = /(secret|pass(word|phrase)?|credential|authorization|private.?key|access.?key|api.?key)/i;
+const TOKEN_VALUE = /eyJ[\w-]+\.[\w-]+\.[\w-]*/g;
+function redactTokenValue(value, key = '') {
+  if (SECRET_NAME.test(key)) return '[redacted]';
+  if (Array.isArray(value)) return value.map((item) => redactTokenValue(item));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, redactTokenValue(item, name)]));
+  if (typeof value === 'string' && value.includes('eyJ')) return value.replaceAll(TOKEN_VALUE, '[redacted token]');
+  return value;
+}
+export function consoleEvidence(run) {
+  const source = run.source === 'real' ? 'real' : 'mock';
+  return {
+    hops: run.hops || [],
+    tokens: tokensOf(run.hops || []).map((token, index) => source === 'real' ? { ...redactTokenValue(token), id: `real-token-${index + 1}`, raw: null, label: 'REAL' } : { ...token, label: 'MOCK' }),
+  };
+}
+// The dedicated evidence route is safe by default. Run responses retain the original adapter shape.
+export async function preparedEvidence(run) {
+  if (run.source !== 'real') return { hops: run.hops || [], ...consoleEvidence(run), trace: gatewayTrace(run), record: await runRecord(run) };
+  return {
+    ...consoleEvidence(run),
+    hops: redactTokenValue(run.hops || []),
+    ...redactTokenValue({ trace: gatewayTrace(redactTokenValue(run)), record: await runRecord(redactTokenValue(run)) }),
+  };
+}
 
 const collector = createRunObservability({ readers: [] });
 const LAYERS = ['person', 'agent', 'authorize', 'privilege', 'gateway', 'resource'];

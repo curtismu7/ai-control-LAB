@@ -3,7 +3,7 @@
 All copied source: curtismu7/AI-DEMO-Standalone `shared/` at merged main commit `d493125022b827673e9996a5c4218599873d6319` (includes Auto Story #1092, follow-ups #1098, reviewed kit fixes #1101, and the Agent Run follow-ups #1113), except `shared/agent-run`, which is at merged main commit `5a046ed450c986247ca92b6fcd071186769270fd` (PR #1143 dock layout fix). Story and `standalone-ui.css` remain byte-identical to their `7fe957cb1799d3d7820b40aebede2123ba62fba9` copies. Owner approval in `AI-CONTROL-LAB-STATUS.md` overrides the older handoff exclusion of `shared/story`.
 
 - `shared/story`: the exact web and server files listed in `shared/story/story.sha256` under `web/src/story/` and `server/src/story/`; canonical source pin `web/src/story/story.sha256`, checker `scripts/story-checkPin.mjs`. No prose, procedural tooling, or unrelated source files sit beside the strict Story pin.
-- `shared/agent-run`: `web/src/agent-run/` (ConsumerViews needs the Story hook), byte-copied including `agent-run.sha256` from `5a046ed450c986247ca92b6fcd071186769270fd`.
+- `shared/agent-run`: the retained modules in `web/src/agent-run/`, byte-copied with the canonical `agent-run.sha256` from `5a046ed450c986247ca92b6fcd071186769270fd`. The Console preview deliberately removes the consumer-only `ConsumerViews.jsx`, `ConsumerStarter.jsx`, `SiteHome.jsx`, `consumer.css`, `consumer.test.jsx`, `consumerStory.test.jsx` and `useStartView.js`; retained pinned bytes are not altered. The old shared agent-standard whole-pin check therefore reports missing consumer files until a committed Console kit is published and re-pinned.
 - Required sibling dependencies: `shared/evidence`, `shared/diagram-kit`, `shared/top-menu`, `shared/floating-dialog`, `shared/error-boundary`, and all non-prose `shared/json` files under `web/src/components/` (JsonPane, Json, styles and their pins/tests).
 - `shared/standalone-ui.css`: `web/src/standalone-ui.css`.
 
@@ -13,7 +13,7 @@ Copy source files and canonical `.sha256` pins unchanged. Keep the source commit
 
 `shared/recordings` deliberately stays out (B7 is PARKED). Auto Story is now integrated through the lab-owned `server/src/storyRoute.js`; optional wording belongs in the unregistered local `story/captions.md`, never beside the pinned kit.
 
-**Re-vendor record:** Agent Run, including `chatResume.js`, `consumer.test.jsx`, `agent-run.sha256` and its README, plus hop-detail's README are byte copies of `d4931250`. Every lab-owned adapter and stylesheet remains outside kit-named directories. Any canonical follow-up bug must be reported and fixed upstream, not edited here.
+**Re-vendor record:** Agent Run, including `chatResume.js`, `agent-run.sha256` and its README, plus hop-detail's README, was byte-copied from `d4931250` before later pinned refinements documented above. The Console-only removals are an intentional inventoried exception, never edits to retained pinned modules. Every lab-owned adapter and stylesheet remains outside kit-named directories. Any canonical follow-up bug must be reported and fixed upstream, not edited here. The provisional `web/src/ConsoleViews.jsx`, `web/src/console-preview.css` and `web/src/storySite.js` adapt the owner's uncommitted local Console implementation; publication remains blocked until that source is committed and normally re-vendored.
 
 ## Run evidence kits
 
