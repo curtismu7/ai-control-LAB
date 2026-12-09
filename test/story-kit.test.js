@@ -19,7 +19,7 @@ const consoleSource = 'a4b58a234a889d3494beadf8ceade4524ab89723';
 const consoleKitBase = '8060267f1c359963a550cdb530df7c0fa69bf943';
 // Provisional exact head of DRAFT kit PR #1220; re-pin Agent Run and Top Menu to the merged
 // kit commit after that PR merges. Other folders retain their prior reviewed head.
-const agentRunSource = '3f6dc1c698c735ca776d4848cac5c9f6783dea97';
+const agentRunSource = 'a64d4ce0641410715e294a846ab63bb9d17ae5d1';
 const pins = {
   'shared/story': consoleSource,
   'shared/agent-run': agentRunSource,
