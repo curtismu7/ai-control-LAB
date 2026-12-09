@@ -13,6 +13,7 @@ export const PORT = 7854;
 export const VERSION = '0.1.0';
 const workspaces = new Map();
 const hitlError = (code, reason, status = 409, run) => Object.assign(new Error(reason), { code, reason, status, run });
+const runId = (chapter) => chapter === 'c14' ? `run-c14-${randomUUID()}` : randomUUID();
 function recordHitlRefusal(run, { code, reason, status = 403, approver, decision, at }) {
   run.hold.refusals.push({ code, reason, approver, decision, at: at || new Date().toISOString() });
   throw hitlError(code, reason, status, run);
@@ -86,7 +87,7 @@ export function createApp({ env = process.env, fetchImpl = globalThis.fetch, rea
       const chosenSettings = req.params.id === 'c14' ? { ...(req.body?.settings || {}), holdTtlMs: Number(env.AIC_HITL_TTL_MS) || 120_000, now: now().toISOString() } : req.body?.settings || {};
       const result = w.source === 'real' ? await realChapter(req.params.id, req.body?.prompt || '', chosenSettings, { env, fetchImpl, realImpl }) : mockChapter(req.params.id, chosenSettings);
       const endedAt = new Date().toISOString();
-      const run = { ...result, ...(result.source === 'real' ? {} : { startedAt, endedAt }), id: randomUUID(), createdAt: endedAt };
+      const run = { ...result, ...(result.source === 'real' ? {} : { startedAt, endedAt }), id: runId(req.params.id), createdAt: endedAt };
       w.runs.push(run);
       res.json(run);
     } catch (error) {
@@ -100,7 +101,7 @@ export function createApp({ env = process.env, fetchImpl = globalThis.fetch, rea
           Object.assign(original, partial, { id: original.id, createdAt: original.createdAt, startedAt: original.startedAt, endedAt: failedHop.at, hold: original.hold, hops: [...original.hops, ...partial.hops.map((hop) => ({ ...hop, n: original.hops.length + hop.n }))], runWarning: error.message });
           return res.json(original);
         }
-        const run = { ...partial, id: randomUUID(), createdAt: failedHop.at, startedAt: partial.startedAt, endedAt: failedHop.at };
+        const run = { ...partial, id: runId(req.params.id), createdAt: failedHop.at, startedAt: partial.startedAt, endedAt: failedHop.at };
         w.runs.push(run);
         return res.json({ ...run, runWarning: error.message });
       }

@@ -1,4 +1,4 @@
-// Browser-owned presentation copy: the production Web build never imports server source.
+// Browser-owned Story data and view adapter. The production Web build never imports server source.
 export const STORY_SITE = {
   story: {
     header: 'AI Control: one PingAir day',
@@ -6,14 +6,14 @@ export const STORY_SITE = {
   },
 };
 
-// The pinned Story host calls its opening view "site". That is a host view name,
-// not a landing page retained by this Console-only lab.
+// Published ConsoleViews deliberately leaves Story outside its two destinations. The pinned
+// Story host calls Console "site"; Details keeps its existing walking-surface name.
 export function ConsoleStoryApi({ view, setView, onAsk, story, busy }) {
   return {
     view,
     setView: (next) => setView(next === 'details' ? 'details' : 'console'),
     sendPrompt: onAsk,
-    answerHold: story?.answerHold,
+    answerHold: (approve) => story?.answerHold?.(approve),
     runHops: story?.runHops,
     busy,
     held: story?.held,

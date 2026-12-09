@@ -32,6 +32,7 @@ test('C14 appears fourteenth with an exact source link and prompt', async () => 
 test('C14 opens one named pending hold with separate requester/approver and no outbound Slack delivery', async () => {
   const { status, data: run } = await begin('c14-hold');
   assert.equal(status, 200); assert.equal(run.decision.outcome, 'HOLD');
+  assert.match(run.id, /^run-c14-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   assert.ok(run.hold.id); assert.ok(Date.parse(run.hold.expiresAt) > Date.now());
   assert.equal(run.hold.requester.id, 'alex.morgan');
   assert.equal(run.hold.approver.id, 'jordan.lee');

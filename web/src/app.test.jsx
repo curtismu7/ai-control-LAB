@@ -1,7 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import App from './App.jsx';
-import { STORY_SITE } from './storySite.js';
 import { PROMPTS } from '../../server/src/chapters/prompts.js';
 
 const C14_RUN = {
@@ -75,6 +74,16 @@ async function submit(prompt) {
   fireEvent.change(input, { target: { value: prompt } });
   fireEvent.click(screen.getByTestId('composer-send'));
 }
+async function category(label) {
+  const select = screen.getByLabelText('Category');
+  if (select.value !== label) fireEvent.change(select, { target: { value: label } });
+}
+async function preset(prompt) {
+  const hit = PROMPTS.find((item) => item.text === prompt);
+  const group = { c1: 'Tool & policy', c2: 'Tool & policy', c3: 'Identity & intent', c4: 'Identity & intent', c5: 'Identity & intent', c6: 'Model protection', c7: 'Model protection', c8: 'Model protection', c9: 'Model protection', c10: 'Model protection', c11: 'Model protection', c12: 'Agent deployment & approval', c13: 'Agent deployment & approval', c14: 'Agent deployment & approval' };
+  await category(group[hit.id]);
+  fireEvent.click(screen.getByTestId(`console-prompt-${hit.id}`));
+}
 async function run(prompt = PROMPTS[0].text) {
   await submit(prompt);
   await waitFor(() => expect(screen.queryByRole('status', { name: 'Working on it…' })).not.toBeInTheDocument());
@@ -114,12 +123,22 @@ describe('AI Control consumer application', () => {
     const calls = installFetch();
     render(<App />);
     await ready();
-    expect(document.querySelectorAll('.wtt__chip')).toHaveLength(14);
     expect(screen.getByTestId('console-view')).toBeInTheDocument();
-    for (const label of ['Tool & policy', 'Identity & intent', 'Model protection', 'Agent deployment & approval']) expect(screen.getByRole('group', { name: label })).toBeInTheDocument();
+    expect(document.querySelectorAll('.console-prompt')).toHaveLength(2);
+    expect(screen.getByRole('list', { name: 'How the agent works' }).children).toHaveLength(4);
+    expect(screen.getByRole('heading', { name: 'AI Control: one PingAir day', level: 1 })).toBeInTheDocument();
+    expect(screen.getByText('Understand the APIs')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show details' })).toBeInTheDocument();
+    expect(screen.getByTestId('console-empty-run')).toBeInTheDocument();
+    expect(screen.getByTestId('tokens-empty')).toBeInTheDocument();
+    expect(screen.getByLabelText('0 active tokens')).toHaveTextContent('0');
+    expect(screen.queryByRole('status', { name: 'Loading prepared evidence' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('composer-step')).toHaveAttribute('aria-disabled', 'true');
+    for (const label of ['Tool & policy', 'Identity & intent', 'Model protection', 'Agent deployment & approval']) expect(screen.getByRole('option', { name: label })).toBeInTheDocument();
     expect(screen.queryByTestId('evidence-column')).not.toBeInTheDocument();
-    await run();
-    expect(document.querySelectorAll('.wtt__chip')).toHaveLength(14);
+    await preset(PROMPTS[0].text);
+    await waitFor(() => expect(screen.queryByRole('status', { name: 'Working on it…' })).not.toBeInTheDocument());
+    expect(screen.getByTestId(`console-prompt-${PROMPTS[0].id}`)).toHaveAttribute('aria-pressed', 'true');
     expect(calls.filter((c) => /^\/api\/run\/c\d+$/.test(c.path)).map((c) => ({ path: c.path, body: c.body.prompt }))).toEqual([{ path: '/api/run/c1', body: PROMPTS[0].text }]);
     await screen.findByTestId('tokens-empty'); // the single shared redacted evidence read settled
     expect(calls.filter((c) => c.path === '/api/run/run-1/evidence')).toHaveLength(1); // redacted Console data, not a run
@@ -157,6 +176,30 @@ describe('AI Control consumer application', () => {
     expect(screen.getByTestId('evidence-column')).toBeInTheDocument();
     expect(document.querySelectorAll('.agentcol__dock')).toHaveLength(1);
     expect(calls.filter((c) => c.path === '/api/run/run-1/evidence')).toHaveLength(1);
+  });
+
+  test('presets publish the controlled draft and immediately use the ordinary ask engine; typed text waits for Send', async () => {
+    const calls = installFetch();
+    const upstream = globalThis.fetch.getMockImplementation();
+    const fillOrder = [];
+    globalThis.fetch.mockImplementation((url, init = {}) => {
+      if (String(url).split('?')[0] === '/api/run/c1') fillOrder.push(screen.getByTestId('composer-input').value);
+      return upstream(url, init);
+    });
+    render(<App />); await ready();
+    await preset(PROMPTS[0].text);
+    await waitFor(() => expect(calls.filter((call) => call.path === '/api/run/c1')).toHaveLength(1));
+    expect(fillOrder).toEqual([PROMPTS[0].text]);
+    expect(screen.getByTestId('console-prompt-c1')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getAllByRole('button', { name: 'Step', exact: true })).toHaveLength(1);
+    await waitFor(() => expect(screen.getByTestId('composer-step')).toHaveAttribute('aria-disabled', 'true'));
+    fireEvent.change(screen.getByTestId('composer-input'), { target: { value: 'typed but not sent' } });
+    await act(async () => {});
+    expect(calls.filter((call) => call.path === '/api/run/c1')).toHaveLength(1);
+    expect(screen.getByTestId('composer-input')).toHaveValue('typed but not sent');
+    fireEvent.click(screen.getByRole('button', { name: 'Show details' }));
+    expect(screen.getByTestId('composer-input')).toHaveValue('typed but not sent');
+    expect(screen.getAllByRole('button', { name: 'Step', exact: true })).toHaveLength(1);
   });
 
   test('C1 door comparison, C6 guard and C7 detector settings send only their supported controls', async () => {
@@ -221,7 +264,7 @@ describe('AI Control consumer application', () => {
     page.unmount();
     installFetch({ real: true });
     window.localStorage.setItem('ai-control.story.view', 'story');
-    render(<App />); await realReady();
+    render(<App />); await waitFor(() => expect(screen.getByTestId('mode-real')).toHaveAttribute('aria-pressed', 'true'));
     expect(window.localStorage.getItem('ai-control.story.view')).toBe('demo');
     expect(screen.queryByTestId('story-toggle-story')).not.toBeInTheDocument();
   });
@@ -240,10 +283,9 @@ describe('AI Control consumer application', () => {
     });
     render(<App />); await realReady(); await run();
     const token = await screen.findByTestId('console-token-1');
-    expect(token).toHaveTextContent('(REAL)');
     expect(token).not.toHaveTextContent('MOCK');
     expect(token).not.toHaveTextContent('Opens its own'); // the retired selector did not unlock raw tokens
-    fireEvent.click(within(token).getByRole('button', { name: 'Expand access token' }));
+    fireEvent.click(within(token).getByRole('button', { name: 'Expand token' }));
     expect(token).toHaveTextContent('redacted-person');
     expect(document.body).not.toHaveTextContent(privateJwt);
     fireEvent.click(within(token).getByRole('button', { name: 'Pop out token 1' }));
@@ -251,7 +293,7 @@ describe('AI Control consumer application', () => {
     expect(calls.filter((call) => call.path === '/api/run/run-1/evidence')).toHaveLength(1);
     expect(document.querySelectorAll('.agentcol__dock')).toHaveLength(1);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Exit full screen' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close', exact: true }));
     fireEvent.click(screen.getByTestId('extra-view-switch'));
     const evidence = await screen.findByTestId('evidence-column');
     fireEvent.click(within(evidence).getByTestId('evtab-tokens'));
@@ -281,16 +323,61 @@ describe('AI Control consumer application', () => {
     render(<App />); await realReady(); await run();
     expect(await screen.findByTestId('tokens-empty')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Expand step 1' }));
+    const expandedTrace = within(screen.getByTestId('console-trace-1'));
+    expect(expandedTrace.getByRole('button', { name: 'Request' })).toHaveAttribute('aria-expanded', 'false');
+    expect(expandedTrace.getByRole('button', { name: 'Response' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByTestId('console-trace-1')).not.toHaveTextContent('credential');
+    fireEvent.click(expandedTrace.getByRole('button', { name: 'Request' }));
+    expect(expandedTrace.getByRole('button', { name: 'Request' })).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(expandedTrace.getByRole('button', { name: 'Response' }));
     expect(screen.getByTestId('console-trace-1')).toHaveTextContent('[redacted]');
     expect(document.body).not.toHaveTextContent(secretMarker);
     fireEvent.click(screen.getByRole('button', { name: 'Pop out step 1' }));
     expect(screen.getByRole('dialog')).toHaveTextContent('[redacted]');
     expect(document.body).not.toHaveTextContent(secretMarker);
-    fireEvent.click(screen.getByRole('button', { name: 'Exit full screen' }));
+    expect(screen.getByRole('dialog')).not.toHaveTextContent(secretMarker);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close', exact: true }));
     fireEvent.click(screen.getByTestId('extra-view-switch'));
     await waitFor(() => expect(screen.getByTestId('evidence-count')).toHaveTextContent('1 of 1 hops'));
     expect(await screen.findByTestId('evidence-column')).toHaveTextContent('[redacted]');
     expect(document.body).not.toHaveTextContent(secretMarker);
+  });
+
+  test('Details reports pending and failed prepared evidence instead of an empty run, with an explicit retry', async () => {
+    installFetch({ real: true });
+    const upstream = globalThis.fetch.getMockImplementation();
+    let evidenceCalls = 0;
+    let releaseEvidence;
+    let prepared = new Promise((resolve) => { releaseEvidence = () => resolve({ ok: false, status: 503, json: async () => ({ message: 'Synthetic evidence preparation failed.' }) }); });
+    globalThis.fetch.mockImplementation(async (url, init = {}) => {
+      if (String(url) === '/api/run/run-1/evidence') {
+        evidenceCalls += 1;
+        if (evidenceCalls === 1) return prepared;
+        return { ok: true, status: 200, json: async () => ({ source: 'real', hops: RUN.hops, tokens: [], trace: [], record: { source: 'real', runId: 'run-1', rows: [], coverage: {}, reasons: {}, partial: {}, summary: {}, window: {}, excerpt: true } }) };
+      }
+      return upstream(url, init);
+    });
+    render(<App />); await realReady(); await run();
+    fireEvent.click(screen.getByTestId('extra-view-switch'));
+    expect(await screen.findByTestId('details-evidence-status')).toHaveTextContent('Preparing redacted evidence');
+    for (const view of ['sequence', 'reel', 'topology', 'tokens', 'flow']) {
+      fireEvent.click(screen.getByTestId(`evtab-${view}`));
+      expect(screen.queryByTestId(`${view}-starter`)).not.toBeInTheDocument();
+      expect(screen.getByTestId('evidence-count')).toHaveTextContent('preparing redacted evidence');
+    }
+    expect(screen.queryByTestId('toggle-run-record')).not.toBeInTheDocument();
+    expect(screen.getByTestId('turn-answer-text')).toHaveTextContent(RUN.text);
+    await act(async () => { releaseEvidence(); await prepared; });
+    expect(await screen.findByTestId('details-evidence-status')).toHaveTextContent('Synthetic evidence preparation failed.');
+    expect(screen.getByTestId('details-evidence-status')).toHaveAttribute('role', 'alert');
+    expect(screen.queryByTestId('tokens-starter')).not.toBeInTheDocument();
+    expect(screen.getByTestId('evidence-count')).toHaveTextContent('evidence unavailable');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry evidence preparation' }));
+    expect(await screen.findByTestId('details-evidence-status')).toHaveTextContent('Preparing redacted evidence');
+    await waitFor(() => expect(screen.getByTestId('evidence-count')).toHaveTextContent('2 of 2 hops'));
+    expect(screen.queryByTestId('details-evidence-status')).not.toBeInTheDocument();
+    expect(screen.getByTestId('toggle-run-record')).toBeInTheDocument();
+    expect(evidenceCalls).toBe(2);
   });
 
   test('Real transcript steps wait for matching prepared evidence instead of rendering raw run hops', async () => {
@@ -305,7 +392,6 @@ describe('AI Control consumer application', () => {
     globalThis.fetch.mockImplementation(async (url, init = {}) => {
       const path = String(url);
       if (path === '/api/run/c1') {
-        fireEvent.click(screen.getByRole('switch', { name: 'Show each step' }));
         return { ok: true, status: 200, json: async () => ({ ...RUN, source: 'real', hops: rawHops }) };
       }
       if (path === '/api/run/run-1/evidence') {
@@ -315,9 +401,11 @@ describe('AI Control consumer application', () => {
       return upstream(url, init);
     });
     render(<App />); await realReady();
+    fireEvent.click(screen.getByTestId('extra-view-switch'));
+    fireEvent.click(screen.getByRole('switch', { name: 'Show each step' }));
+    fireEvent.click(screen.getByTestId('extra-view-switch'));
     await run();
     expect(screen.queryByTestId('turn-steps')).not.toBeInTheDocument();
-    expect(screen.getByRole('switch', { name: 'Show each step' })).toBeChecked();
     expect(document.body).not.toHaveTextContent(secretMarker);
     await act(async () => { releaseEvidence(); await prepared; });
     expect(await screen.findByTestId('turn-steps')).toHaveTextContent('credential=[redacted]');
@@ -334,23 +422,34 @@ describe('AI Control consumer application', () => {
     expect(screen.queryByText('Classic view')).not.toBeInTheDocument();
   });
 
-  test('Story uses a real Console assistant target, and its adapter preserves the starting Console', async () => {
-    const { createAutoHost } = await import('./story/autoHost.js');
-    const { ConsoleStoryApi } = await import('./storySite.js');
+  test('Console and phone Story slots share one controller without announcement recursion', async () => {
     const calls = installFetch(); render(<App />); await ready();
-    let view = 'console';
-    const liveApi = () => ConsoleStoryApi({ view, setView: (next) => { view = next; }, onAsk: () => { throw new Error('a view move cannot start a run'); }, story: { mode: 'mock', modeKnown: true, runHops: () => [] }, busy: false });
-    const host = createAutoHost({ api: liveApi, site: STORY_SITE, prompts: PROMPTS, isVisible: () => true });
-    const first = host.steps.find((step) => step.key === 'assistant');
-    await act(async () => { await first.before(); });
-    expect(view).toBe('console');
-    expect(first.target()).toBe(screen.getByRole('region', { name: 'Chat' }));
-    expect(host.steps.find((step) => step.key === 'ask-1').target()).toBe(screen.getByTestId('composer-input'));
-    await act(async () => { await host.steps.find((step) => step.key === 'ask-2').before(); });
-    expect(view).toBe('details');
-    await act(async () => { await host.steps.find((step) => step.key === 'close').before(); });
-    expect(view).toBe('console');
-    expect(host.startView).toBe('console');
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fireEvent.click(screen.getByTestId('menu-button'));
+    const sheet = within(screen.getByTestId('menu-sheet'));
+    expect(sheet.getByTestId('story-toggle-story')).toHaveAttribute('aria-pressed', 'false');
+    expect(sheet.queryByTestId('sheet-story-toggle')).toBeNull();
+    fireEvent.click(sheet.getByTestId('story-toggle-story'));
+    expect(await screen.findByTestId('story-bar')).toBeInTheDocument();
+    for (const button of screen.getAllByTestId('story-toggle-story')) expect(button).toHaveAttribute('aria-pressed', 'true');
+    expect(errors).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('console-view')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('story-toggle-demo'));
+    expect(await screen.findByTestId('console-view')).toBeInTheDocument();
+    expect(errors).not.toHaveBeenCalled();
+    expect(calls.filter((call) => /^\/api\/run\/c\d+$/.test(call.path))).toHaveLength(0);
+  });
+
+  test('Story opens its supported Details target and restores Console without starting a run', async () => {
+    const calls = installFetch(); render(<App />); await ready();
+    fireEvent.click(screen.getByTestId('story-toggle-story'));
+    await waitFor(() => expect(screen.getByTestId('story-toggle-story')).toHaveAttribute('aria-pressed', 'true'));
+    expect(await screen.findByTestId('story-bar')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId('console-view')).not.toBeInTheDocument());
+    expect(screen.getByTestId('composer-input')).toBeInTheDocument();
+    expect(calls.filter((call) => /^\/api\/run\/c\d+$/.test(call.path))).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('story-toggle-demo'));
+    expect(await screen.findByTestId('console-view')).toBeInTheDocument();
     expect(calls.filter((call) => /^\/api\/run\/c\d+$/.test(call.path))).toHaveLength(0);
   });
 
@@ -403,6 +502,7 @@ describe('AI Control consumer application', () => {
     expect(await screen.findByTestId('run-evidence')).toBeInTheDocument();
     expect(calls.filter((call) => call.path === '/api/run/run-1/evidence')).toHaveLength(1);
     page.unmount(); render(<App />);
+    fireEvent.click(await screen.findByTestId('extra-view-switch'));
     await waitFor(() => expect(screen.getByTestId('toggle-run-record')).toHaveAttribute('aria-pressed', 'true'));
     expect(await screen.findByTestId('run-evidence')).toBeInTheDocument();
     expect(screen.getByTestId('toggle-run-record')).toHaveAttribute('aria-pressed', 'true');
@@ -650,12 +750,112 @@ describe('AI Control consumer application', () => {
     expect(screen.queryByTestId('c14-retry')).not.toBeInTheDocument();
   });
 
+  test('cancelling desktop or phone Reset preserves conversation, controlled draft, evidence and C14 storage', async () => {
+    render(<App />); await ready(); await run(PROMPTS.at(-1).text);
+    await screen.findByTestId('c14-approval');
+    fireEvent.change(screen.getByTestId('composer-input'), { target: { value: 'Keep this draft' } });
+    fireEvent.click(screen.getByTestId('extra-view-switch'));
+    expect(await screen.findByTestId('active-run-id')).toHaveTextContent('run-c14');
+    fireEvent.click(screen.getByTestId('view-menu'));
+    const cancel = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const stored = sessionStorage.getItem('ai-control.c14.run');
+    expect(stored).toBe('run-c14');
+    expect(screen.getByTestId('reset')).toHaveTextContent('Reset');
+    fireEvent.click(screen.getByTestId('reset'));
+    fireEvent.click(screen.getByTestId('menu-button'));
+    fireEvent.click(screen.getByTestId('sheet-reset'));
+    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('c14-approval')).toBeInTheDocument();
+    expect(screen.getByTestId('composer-input')).toHaveValue('Keep this draft');
+    expect(screen.getByTestId('active-run-id')).toHaveTextContent('run-c14');
+    expect(sessionStorage.getItem('ai-control.c14.run')).toBe(stored);
+    expect(screen.getByTestId('evidence-column')).toBeInTheDocument();
+  });
+
+  for (const control of ['reset', 'sheet-reset']) test(`${control} preserves a live C14 hold first, then explicitly abandons local state without a decision or retry`, async () => {
+    installFetch(); vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<App />); await ready(); await run(PROMPTS.at(-1).text);
+    await screen.findByTestId('c14-approval');
+    fireEvent.change(screen.getByTestId('composer-input'), { target: { value: 'Keep this until confirmed' } });
+    if (control === 'sheet-reset') fireEvent.click(screen.getByTestId('menu-button'));
+    const stored = sessionStorage.getItem('ai-control.c14.run');
+    const initialCalls = globalThis.fetch.mock.calls.filter(([url, init]) => (init?.method || 'GET') !== 'GET' && String(url).split('?')[0].startsWith('/api/run/')).map(([url, init]) => ({ path: String(url), body: JSON.parse(init.body) }));
+    expect(initialCalls).toEqual([{ path: '/api/run/c14', body: { prompt: PROMPTS.at(-1).text, settings: {} } }]);
+    const mutatingCalls = () => globalThis.fetch.mock.calls.filter(([url, init]) => (init?.method || 'GET') !== 'GET' && String(url).split('?')[0].startsWith('/api/run/'));
+    fireEvent.click(screen.getByTestId(control));
+    expect(await screen.findByText(/The held call could not be denied at the configured AI Control product/)).toBeInTheDocument();
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('c14-approval')).toHaveTextContent('Approve');
+    expect(screen.getByTestId('composer-input')).toHaveValue('Keep this until confirmed');
+    expect(sessionStorage.getItem('ai-control.c14.run')).toBe(stored);
+    expect(mutatingCalls()).toHaveLength(1);
+    if (control === 'sheet-reset') fireEvent.click(screen.getByTestId('menu-button'));
+    fireEvent.click(screen.getByTestId(control));
+    await waitFor(() => expect(document.querySelectorAll('.turn')).toHaveLength(0));
+    expect(window.confirm).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('c14-approval')).not.toBeInTheDocument();
+    expect(screen.getByTestId('composer-input')).toHaveValue(''); expect(screen.getByTestId('composer-input')).toBeEnabled();
+    expect(sessionStorage.getItem('ai-control.c14.run')).toBeNull(); expect(sessionStorage.getItem('ai-control.c14.turns')).toBeNull();
+    expect(mutatingCalls()).toHaveLength(1);
+    expect(mutatingCalls().every(([, init]) => !/approvalId|decision|tools\/call/.test(init.body))).toBe(true);
+  });
+
+  test('Real Console reports evidence pending, named failure and retry without rendering raw hops or calling the run again', async () => {
+    installFetch({ real: true });
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const upstream = globalThis.fetch.getMockImplementation();
+    let release; let evidencePhase = 'deferred';
+    globalThis.fetch.mockImplementation((url, init = {}) => {
+      const route = String(url).split('?')[0];
+      if (route === '/api/run/run-1/evidence') {
+        if (evidencePhase === 'failed') return Promise.reject(new Error('Evidence service unavailable.'));
+        if (evidencePhase === 'recovered') return Promise.resolve({ ok: true, status: 200, json: async () => ({ source: 'real', hops: RUN.hops, tokens: [], trace: [], record: { source: 'real' } }) });
+        return new Promise((resolve) => { release = () => resolve({ ok: false, status: 503, json: async () => ({ error: 'temporary', message: 'Evidence service unavailable.' }) }); });
+      }
+      return upstream(url, init);
+    });
+    render(<App />); await realReady();
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
+    const evidenceFetch = globalThis.fetch.getMockImplementation();
+    globalThis.fetch.mockImplementation(async (url, init = {}) => {
+      const route = String(url).split('?')[0];
+      if (route === '/api/run/c1') return { ok: true, status: 200, json: async () => ({ ...RUN, source: 'real', hops: [{ ...RUN.hops[0], response: { status: 200, body: { raw: 'RAW_UPSTREAM_EVIDENCE_SECRET' } } }] }) };
+      return evidenceFetch(url, init);
+    });
+    await act(async () => {});
+    await screen.findByTestId('composer-input');
+    await run(PROMPTS[0].text);
+    expect(await screen.findByTestId('turn-answer-text')).toHaveTextContent(RUN.text);
+    await screen.findByTestId('ca-agent-slot');
+    await waitFor(() => expect(globalThis.fetch.mock.calls.some(([url]) => String(url).split('?')[0] === '/api/run/run-1/evidence')).toBe(true));
+    expect(await screen.findAllByRole('status', { name: 'Loading prepared evidence' })).toHaveLength(2);
+    expect(screen.queryByTestId('tokens-empty')).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('RAW_UPSTREAM_EVIDENCE_SECRET');
+    expect(screen.queryByText('Serve booking')).not.toBeInTheDocument();
+    await act(async () => release());
+    expect(await screen.findAllByTestId('console-evidence-error')).toHaveLength(2);
+    expect(screen.getAllByText(/Evidence service unavailable/)).toHaveLength(2);
+    expect(screen.queryByText('This run carries no tokens.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Serve booking')).not.toBeInTheDocument();
+    evidencePhase = 'failed';
+    fireEvent.click(screen.getAllByRole('button', { name: 'Try evidence again' })[0]);
+    expect(await screen.findAllByTestId('console-evidence-error')).toHaveLength(2);
+    evidencePhase = 'recovered';
+    fireEvent.click(screen.getAllByRole('button', { name: 'Try evidence again' })[0]);
+    await waitFor(() => expect(globalThis.fetch.mock.calls.filter(([url]) => String(url).split('?')[0] === '/api/run/run-1/evidence')).toHaveLength(3));
+    expect(globalThis.fetch.mock.calls.filter(([url]) => String(url).split('?')[0] === '/api/run/c1')).toHaveLength(1);
+    expect(await screen.findByTestId('console-trace-1')).toBeInTheDocument();
+    expect(screen.getByTestId('console-trace-1')).not.toHaveTextContent('RAW_UPSTREAM_EVIDENCE_SECRET');
+  });
+
   test('C14 pending restoration never persists its transient status as the saved reply', async () => {
     const saved = { v: 1, turns: [{ said: 'Original C14 question', status: 'done', ucId: 'c14', interrupted: true }] };
     sessionStorage.setItem('agent-run.chat:ai-control', JSON.stringify(saved));
     sessionStorage.setItem('ai-control.c14.run', C14_RUN.id);
     sessionStorage.setItem('ai-control.c14.turns', JSON.stringify([C14_RUN.id]));
     let release;
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
     globalThis.fetch = vi.fn((url) => String(url).split('?')[0] === `/api/run/${C14_RUN.id}/file` ? new Promise((resolve) => { release = resolve; }) : Promise.resolve({ ok: true, status: 200, json: async () => info(false) }));
     render(<App />); await ready();
     await waitFor(() => expect(release).toBeTypeOf('function'));
@@ -668,15 +868,28 @@ describe('AI Control consumer application', () => {
     expect(window.sessionStorage.getItem('ai-control.c14.turns')).toBe(JSON.stringify([C14_RUN.id]));
   });
 
+  test('C14 rejects and clears a non-C14 saved run without restoring or posting an action', async () => {
+    const calls = installFetch();
+    sessionStorage.setItem('ai-control.c14.run', 'other-run');
+    sessionStorage.setItem('ai-control.c14.turns', JSON.stringify(['other-run']));
+    render(<App />); await ready();
+    expect(calls.filter((call) => call.path === '/api/run/other-run/file')).toHaveLength(0);
+    expect(screen.queryByTestId('c14-approval')).not.toBeInTheDocument();
+    expect(window.sessionStorage.getItem('ai-control.c14.run')).toBeNull();
+    expect(window.sessionStorage.getItem('ai-control.c14.turns')).toBeNull();
+    expect(calls.filter((call) => /approval|approvalId/.test(call.path + JSON.stringify(call.body)))).toHaveLength(0);
+  });
+
   test('C14 delayed restoration cannot return evidence after Start over', async () => {
     sessionStorage.setItem('agent-run.chat:ai-control', JSON.stringify({ v: 1, turns: [{ said: 'Saved C14 question', status: 'done', ucId: 'c14', interrupted: true }] }));
     sessionStorage.setItem('ai-control.c14.run', C14_RUN.id);
     sessionStorage.setItem('ai-control.c14.turns', JSON.stringify([C14_RUN.id]));
     let release;
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
     globalThis.fetch = vi.fn((url) => String(url).split('?')[0] === `/api/run/${C14_RUN.id}/file` ? new Promise((resolve) => { release = resolve; }) : Promise.resolve({ ok: true, status: 200, json: async () => info(false) }));
     render(<App />); await ready();
     await waitFor(() => expect(release).toBeTypeOf('function'));
-    fireEvent.click(screen.getByTestId('start-over'));
+    fireEvent.click(screen.getByTestId('reset'));
     await act(async () => { release({ ok: true, status: 200, json: async () => C14_RUN }); });
     expect(document.querySelectorAll('.turn')).toHaveLength(0);
     expect(screen.queryByTestId('c14-approval')).not.toBeInTheDocument();
@@ -714,15 +927,16 @@ describe('AI Control consumer application', () => {
   });
 
   for (const kind of ['decision', 'retry']) {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
     for (const outcome of ['success', 'error']) test(`C14 delayed ${kind} ${outcome} cannot restore evidence after Start over`, async () => {
       const delayed = installDelayedC14Mutation(kind, { failure: outcome === 'error' });
       render(<App />); await (kind === 'retry' ? realReady() : ready()); await run(PROMPTS.at(-1).text);
       fireEvent.click(screen.getByTestId(kind === 'decision' ? 'c14-approve' : 'c14-retry'));
       await waitFor(() => expect(delayed.requested()).toBe(true));
-      expect(screen.getByTestId('start-over')).toBeEnabled();
-      fireEvent.click(screen.getByTestId('start-over'));
+      expect(screen.getByTestId('reset')).toBeEnabled();
+      fireEvent.click(screen.getByTestId('reset'));
       await act(async () => {}); // the pinned denyFailed branch is intentionally asynchronous
-      fireEvent.click(screen.getByTestId('start-over'));
+      fireEvent.click(screen.getByTestId('reset'));
       expect(screen.queryByTestId('c14-approval')).not.toBeInTheDocument();
       expect(screen.getByTestId('composer-input')).toBeEnabled();
       await act(async () => { delayed.release(); });
@@ -762,6 +976,7 @@ describe('AI Control consumer application', () => {
   }
 
   test('C14 delayed retry cannot replace a new run created after Start over', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
     const delayed = installDelayedC14Mutation('retry');
     const upstream = globalThis.fetch.getMockImplementation();
     let current = C14_RUN;
@@ -775,9 +990,9 @@ describe('AI Control consumer application', () => {
     });
     render(<App />); await realReady(); await run(PROMPTS.at(-1).text);
     fireEvent.click(screen.getByTestId('c14-retry')); await waitFor(() => expect(delayed.requested()).toBe(true));
-    fireEvent.click(screen.getByTestId('start-over'));
+    fireEvent.click(screen.getByTestId('reset'));
     await act(async () => {});
-    fireEvent.click(screen.getByTestId('start-over'));
+    fireEvent.click(screen.getByTestId('reset'));
     await run(PROMPTS.at(-1).text);
     expect(screen.getByTestId('c14-retry')).toBeEnabled();
     await act(async () => { delayed.release(); });
@@ -845,6 +1060,7 @@ describe('AI Control consumer application', () => {
     sessionStorage.setItem('agent-run.chat:ai-control', JSON.stringify({ v: 1, turns: [{ said: 'First prompt', ucId: 'c14', status: 'done', text: first.text }, { said: 'Second prompt', ucId: 'c14', status: 'done', interrupted: true }] }));
     render(<App />); await ready();
     expect(await screen.findByTestId('c14-approval')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('extra-view-switch'));
     fireEvent.click(screen.getByRole('switch', { name: 'Show each step' }));
     expect(screen.getAllByTestId('turn-steps')).toHaveLength(2);
     expect(screen.getAllByTestId('turn-steps')[1]).toHaveTextContent('The observed retry completed');

@@ -14,24 +14,21 @@ const { checkPin } = await import('../scripts/story-checkPin.mjs');
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const meta = process.env.AI_CONTROL_SOURCE_REPO || path.resolve(root, '../../AI-DEMO-Standalone');
-const source = 'd493125022b827673e9996a5c4218599873d6319';
-const agentSource = '5a046ed450c986247ca92b6fcd071186769270fd';
-const pins = { 'shared/agent-run': agentSource };
+const source = 'c50a3e4cdf054321517ead9ab45bb485be22b20d';
+const consoleSource = 'a4b58a234a889d3494beadf8ceade4524ab89723';
+const pins = {
+  'shared/story': consoleSource,
+  'shared/agent-run': consoleSource,
+  'shared/evidence': consoleSource,
+  'shared/top-menu': consoleSource,
+};
 const sourceOf = (p) => Object.entries(pins).find(([dir]) => p.startsWith(`${dir}/`))?.[1] || source;
 const gitMeta = (args, options = {}) => {
   if (!meta) throw new Error('Set AI_CONTROL_SOURCE_REPO to a readable AI-DEMO-Standalone clone for canonical source verification.');
   return execFileSync('git', ['-C', meta, ...args], options);
 };
 const sourceMain = process.env.AI_CONTROL_SOURCE_MAIN || source;
-const removedConsumer = new Set([
-  'shared/agent-run/ConsumerViews.jsx',
-  'shared/agent-run/ConsumerStarter.jsx',
-  'shared/agent-run/SiteHome.jsx',
-  'shared/agent-run/consumer.css',
-  'shared/agent-run/consumer.test.jsx',
-  'shared/agent-run/consumerStory.test.jsx',
-  'shared/agent-run/useStartView.js',
-]);
+const brandPair = ['shared/top-menu/ping-identity.svg', 'web/public/branding/ping-identity.svg'];
 const pairs = [
   ['shared/story/story.sha256', 'web/src/story/story.sha256'],
   ['shared/story/checkPin.mjs', 'scripts/story-checkPin.mjs'],
@@ -49,66 +46,61 @@ const pairs = [
   ['shared/json/JsonPane.sha256', 'web/src/components/JsonPane.sha256'],
   ['shared/json/JsonPane.css.sha256', 'web/src/components/JsonPane.css.sha256'],
   ['shared/evidence/safeText.js', 'web/src/safeText.js'],
+  brandPair,
 ];
-for (const [shared, dir] of [
-  ['shared/agent-run', 'web/src/agent-run'],
-  ['shared/evidence', 'web/src/evidence'],
-  ['shared/diagram-kit', 'web/src/diagram-kit'],
-  ['shared/top-menu', 'web/src/top-menu'],
-  ['shared/floating-dialog', 'web/src/floating-dialog'],
-  ['shared/error-boundary', 'web/src/error-boundary'],
-]) {
-  for (const from of gitMeta(['ls-tree', '-r', '--name-only', sourceOf(`${shared}/pin`), shared], { encoding: 'utf8' }).trim().split('\n')) {
-    if (from.endsWith('.md') || from.endsWith('checkPin.mjs') || removedConsumer.has(from)) continue;
-    pairs.push([from, `${dir}/${from.slice(shared.length + 1)}`]);
+const canonicalPairs = () => {
+  const result = [...pairs];
+  for (const [shared, dir] of [
+    ['shared/agent-run', 'web/src/agent-run'],
+    ['shared/evidence', 'web/src/evidence'],
+    ['shared/diagram-kit', 'web/src/diagram-kit'],
+    ['shared/top-menu', 'web/src/top-menu'],
+    ['shared/floating-dialog', 'web/src/floating-dialog'],
+    ['shared/error-boundary', 'web/src/error-boundary'],
+  ]) {
+    for (const from of gitMeta(['ls-tree', '-r', '--name-only', sourceOf(`${shared}/pin`), shared], { encoding: 'utf8' }).trim().split('\n')) {
+      if (from.endsWith('.md') || from.endsWith('checkPin.mjs')) continue;
+      result.push([from, `${dir}/${from.slice(shared.length + 1)}`]);
+    }
   }
-}
+  return result;
+};
 const sha = (f) => createHash('sha256').update(fs.readFileSync(f)).digest('hex');
 const canonical = (p) => gitMeta(['show', `${sourceOf(p)}:${p}`], { maxBuffer: 16 * 1024 * 1024 });
 
-describe('Auto Story vendor integrity', () => {
-  it('uses an approved main commit after Auto Story and with its merged follow-ups', () => {
-    gitMeta(['merge-base', '--is-ancestor', '14737dfe', source]);
-    gitMeta(['merge-base', '--is-ancestor', '506a91ae7bac84e7044eba7cae47f9fb80d92699', source]);
-    gitMeta(['merge-base', '--is-ancestor', source, sourceMain]);
-    assert.equal(source, gitMeta(['rev-parse', source], { encoding: 'utf8' }).trim());
-  });
-
-  it('keeps every vendored byte canonical and every source hash pin valid', () => {
-    assert.ok(pairs.length > 60);
-    for (const [from, to] of pairs) {
-      const local = path.join(root, to);
-      assert.ok(fs.existsSync(local), `${to} missing`);
-      const expected = canonical(from);
-      assert.ok(fs.readFileSync(local).equals(expected), `${to} drifted from ${sourceOf(from)}:${from}`);
-      if (from === 'shared/story/story.sha256' || from === 'shared/agent-run/agent-run.sha256') {
-        assert.deepEqual(fs.readFileSync(local), expected, `${to}: canonical pin drifted`);
-      } else if (from.endsWith('.sha256')) {
-        for (const line of expected.toString().split('\n')) {
-          if (!line.trim() || line.startsWith('#')) continue;
-          if (removedConsumer.has(`${path.posix.dirname(from)}/${line.trim().split(/\s+/).at(-1)}`)) continue;
-          const [hash, rel] = /\s+[0-9a-f]{64}$/.test(line.trim()) ? [line.trim().split(/\s+/)[0], 'JsonPane.css'] : line.split(/\s+/);
-          assert.match(hash, /^[0-9a-f]{64}$/);
-          const sourceFile = from === 'shared/json/JsonPane.css.sha256' ? 'shared/json/JsonPane.css'
-            : from.endsWith('JsonPane.sha256') ? rel
-              : path.posix.join(path.posix.dirname(from), rel.replace(/^web\/src\/story\//, '').replace(/^server\/src\/story\//, ''));
-          assert.equal(createHash('sha256').update(canonical(sourceFile)).digest('hex'), hash, `${from}: bad canonical hash for ${rel}`);
-          const localRel = from === 'shared/json/JsonPane.css.sha256' ? 'JsonPane.css'
-            : (from.startsWith('shared/json/') || from.startsWith('shared/agent-run/')) ? rel.replace(/^shared\/(json|agent-run)\//, '') : path.basename(rel);
-          assert.equal(sha(path.join(path.dirname(local), localRel)), hash, `${from}: local pin mismatch for ${rel}`);
-        }
+// A standalone clone needs no sibling meta-repository. Local pin enforcement is
+// unconditional; explicit AI_CONTROL_SOURCE_REPO enables canonical byte proof.
+describe('Local vendor integrity', () => {
+  it('validates every strict local Console, Evidence and Top Menu hash', () => {
+    const kits = [
+      ['web/src/agent-run/agent-run.sha256', 'web/src/agent-run', 63],
+      ['web/src/evidence/evidence.sha256', 'web/src/evidence', 16],
+      ['web/src/top-menu/top-menu.sha256', 'web/src/top-menu', 6],
+    ];
+    for (const [pinName, dirName, expected] of kits) {
+      const dir = path.join(root, dirName);
+      const lines = fs.readFileSync(path.join(root, pinName), 'utf8').split('\n').filter((line) => /^[0-9a-f]{64}\s+\S/.test(line));
+      assert.equal(lines.length, expected, `${pinName} must list every pinned file`);
+      for (const line of lines) {
+        const [hash, ...parts] = line.split(/\s+/); const rel = parts.join(' ');
+        assert.equal(path.dirname(path.join(dir, rel)).startsWith(dir), true, `${pinName}: path escapes its kit`);
+        assert.equal(sha(path.join(dir, rel)), hash, `${pinName}: ${rel} drifted`);
       }
     }
     assert.deepEqual(checkPin(root), []);
     assert.deepEqual(execFileSync('node', [path.join(root, 'scripts/story-checkPin.mjs'), root], { encoding: 'utf8' }).trim(), 'story pin ok');
   });
 
-  it('omits the retired consumer shell without changing any retained vendored byte', () => {
-    for (const from of removedConsumer) {
-      const to = from.replace('shared/agent-run/', 'web/src/agent-run/');
-      assert.equal(fs.existsSync(path.join(root, to)), false, `${to} must stay retired`);
+  it('retains the complete Console kit pin without mounting the retired consumer shell', () => {
+    for (const file of ['ConsumerViews.jsx', 'ConsumerStarter.jsx', 'SiteHome.jsx', 'consumer.css', 'ConsoleViews.jsx']) {
+      assert.equal(fs.existsSync(path.join(root, 'web/src/agent-run', file)), true, `${file} is required by the complete pin`);
     }
     assert.equal(fs.existsSync(path.join(root, 'web/src/site.js')), false);
+    assert.equal(fs.existsSync(path.join(root, 'web/src/ConsoleViews.jsx')), false);
+    assert.equal(fs.existsSync(path.join(root, 'web/src/console-preview.css')), false);
+    const app = fs.readFileSync(path.join(root, 'web/src/App.jsx'), 'utf8');
+    assert.match(app, /from '\.\/agent-run\/ConsoleViews\.jsx'/);
+    assert.doesNotMatch(app, /<ConsumerViews/);
   });
 
   it('rejects modified, missing, extra and path-escaping Story files', () => {
@@ -139,18 +131,61 @@ describe('Auto Story vendor integrity', () => {
       fs.rmSync(path.join(copy, 'web/src/story/hold.js'));
       fs.symlinkSync(path.join(backup, 'hold.js'), path.join(copy, 'web/src/story/hold.js'));
       assert.ok(checkPin(copy).some((x) => /hold\.js: must be a regular file/.test(x)));
-    } finally { fs.rmSync(backup, { recursive: true, force: true }); }
+    } finally { fs.rmSync(backup, { recursive: true, force: true }); fs.rmSync(copy, { recursive: true, force: true }); }
     assert.deepEqual(checkPin(root), [], 'source worktree stays canonical');
   });
+});
 
-  it('records the source commit as provenance without changing canonical pin bytes', () => {
-    assert.ok(fs.readFileSync(path.join(root, 'docs/VENDORED-SOURCES.md'), 'utf8').includes(source));
-    assert.ok(fs.readFileSync(path.join(root, 'docs/specs/2026-12-07-auto-story-kit.md'), 'utf8').includes(source));
+describe('Optional canonical-source verification', () => {
+  const itCanonical = !process.env.AI_CONTROL_SOURCE_REPO && !fs.existsSync(meta) ? it.skip : it;
+  itCanonical('uses an approved main commit after Auto Story and with its merged follow-ups', () => {
+    gitMeta(['merge-base', '--is-ancestor', '14737dfe', source]);
+    gitMeta(['merge-base', '--is-ancestor', '506a91ae7bac84e7044eba7cae47f9fb80d92699', source]);
+    gitMeta(['merge-base', '--is-ancestor', source, sourceMain]);
+    gitMeta(['merge-base', '--is-ancestor', source, consoleSource]);
+    assert.equal(source, gitMeta(['rev-parse', source], { encoding: 'utf8' }).trim());
+    assert.equal(consoleSource, gitMeta(['rev-parse', consoleSource], { encoding: 'utf8' }).trim());
+  });
+
+  itCanonical('keeps every vendored byte canonical and every source hash pin valid', () => {
+    const pairs = canonicalPairs();
+    assert.ok(pairs.length > 60);
+    for (const [from, to] of pairs) {
+      const local = path.join(root, to);
+      assert.ok(fs.existsSync(local), `${to} missing`);
+      const expected = canonical(from);
+      assert.ok(fs.readFileSync(local).equals(expected), `${to} drifted from ${sourceOf(from)}:${from}`);
+      if (from === 'shared/story/story.sha256' || from === 'shared/agent-run/agent-run.sha256') {
+        assert.deepEqual(fs.readFileSync(local), expected, `${to}: canonical pin drifted`);
+      } else if (from.endsWith('.sha256')) {
+        for (const line of expected.toString().split('\n')) {
+          if (!line.trim() || line.startsWith('#')) continue;
+          const [hash, rel] = /\s+[0-9a-f]{64}$/.test(line.trim()) ? [line.trim().split(/\s+/)[0], 'JsonPane.css'] : line.split(/\s+/);
+          assert.match(hash, /^[0-9a-f]{64}$/);
+          const sourceFile = from === 'shared/json/JsonPane.css.sha256' ? 'shared/json/JsonPane.css'
+            : from.endsWith('JsonPane.sha256') ? rel
+              : path.posix.join(path.posix.dirname(from), rel.replace(/^web\/src\/story\//, '').replace(/^server\/src\/story\//, ''));
+          assert.equal(createHash('sha256').update(canonical(sourceFile)).digest('hex'), hash, `${from}: bad canonical hash for ${rel}`);
+          const localRel = from === 'shared/json/JsonPane.css.sha256' ? 'JsonPane.css'
+            : (from.startsWith('shared/json/') || from.startsWith('shared/agent-run/')) ? rel.replace(/^shared\/(json|agent-run)\//, '') : path.basename(rel);
+          assert.equal(sha(path.join(path.dirname(local), localRel)), hash, `${from}: local pin mismatch for ${rel}`);
+        }
+      }
+    }
+    assert.deepEqual(checkPin(root), []);
+    assert.deepEqual(execFileSync('node', [path.join(root, 'scripts/story-checkPin.mjs'), root], { encoding: 'utf8' }).trim(), 'story pin ok');
+  });
+
+  itCanonical('records the source commit as provenance without changing canonical pin bytes', () => {
+    for (const doc of ['docs/VENDORED-SOURCES.md', 'docs/specs/2026-12-08-console-kit-migration.md']) {
+      const text = fs.readFileSync(path.join(root, doc), 'utf8');
+      assert.ok(text.includes(source));
+      assert.ok(text.includes(consoleSource));
+    }
     assert.equal(fs.readFileSync(path.join(root, 'web/src/story/story.sha256'), 'utf8'), canonical('shared/story/story.sha256').toString());
     assert.equal(fs.readFileSync(path.join(root, 'web/src/agent-run/agent-run.sha256'), 'utf8'), canonical('shared/agent-run/agent-run.sha256').toString());
-    assert.notEqual(fs.readFileSync(path.join(root, 'web/src/agent-run/agent-run.css'), 'utf8'), gitMeta(['show', `${source}:shared/agent-run/agent-run.css`], { encoding: 'utf8' }), 'Agent Run must track the dock-fix commit, not the older kit pin');
     assert.deepEqual(fs.existsSync(path.join(root, 'web/src/recordings')), false);
-    for (const [from] of pairs) assert.ok(!from.startsWith('shared/recordings/'));
+    for (const [from] of canonicalPairs()) assert.ok(!from.startsWith('shared/recordings/'));
   });
 });
 

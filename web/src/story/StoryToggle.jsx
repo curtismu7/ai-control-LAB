@@ -2,6 +2,8 @@
 // (per lab, by `prefix`); `?story=1` turns Story on for that visit. It never goes inside a vendored menu: the lab renders it in its own shell slot.
 // Vendor to web/src/story/StoryToggle.jsx, byte-for-byte; never edit a lab's copy.
 //   <StoryToggle prefix="a2a" onChange={(on) => setStoryOn(on)} />
+// With useAutoStory/useStoryView, share their single controller instead: <StoryToggle {...auto.demoStory} />.
+// That controlled form only paints and delegates; it never writes storage or publishes a second story:view event.
 import { useCallback, useEffect, useState } from "react";
 
 export const storyKey = (prefix) => `${prefix}.story.view`;
@@ -24,13 +26,15 @@ export function useStoryView(prefix = "story") {
   return [view, choose];
 }
 
-export default function StoryToggle({ prefix = "story", onChange }) {
-  const [view, choose] = useStoryView(prefix);
-  useEffect(() => { if (onChange) onChange(view === "story"); }, [view, onChange]);
+export default function StoryToggle({ prefix = "story", value: controlled, onChange }) {
+  const [ownView, chooseOwn] = useStoryView(prefix);
+  const isControlled = controlled === "demo" || controlled === "story";
+  const view = isControlled ? controlled : ownView;
+  useEffect(() => { if (!isControlled && onChange) onChange(view === "story"); }, [isControlled, view, onChange]);
   return (
     <div className="story-toggle" role="group" aria-label="Demo or Story" data-testid="story-toggle">
       {[["demo", "Demo"], ["story", "Story"]].map(([id, label]) => (
-        <button key={id} type="button" aria-pressed={view === id} data-testid={`story-toggle-${id}`} onClick={() => choose(id)}>{label}</button>
+        <button key={id} type="button" aria-pressed={view === id} data-testid={`story-toggle-${id}`} onClick={() => { if (isControlled) onChange?.(id); else chooseOwn(id); }}>{label}</button>
       ))}
     </div>
   );

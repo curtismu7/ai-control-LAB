@@ -1,7 +1,7 @@
 import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createApp } from '../server/src/app.js';
 import { installNetguard } from '../server/src/netguard.js';
 import { realChapter } from '../server/src/chapters/real.js';
@@ -107,18 +107,22 @@ test('C1 run and evidence redact newly issued MCP sessions and cookie headers', 
   assert.ok(initialize.trace.response.status === 200 || initialize.trace.response === null);
 });
 
-test('Console keeps the C14 approval hit-testable above its independently scrolling dock', () => {
-  const css = readFileSync(new URL('../web/src/console-preview.css', import.meta.url), 'utf8');
-  const rule = (selector) => {
-    const match = css.match(new RegExp(`^${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]+)\\}$`, 'm'));
-    assert.ok(match, `${selector} is missing`);
-    return match[1];
-  };
-  assert.match(css, /^\.console-grid \{[^}]*overflow: hidden;/m, 'the 600px Console contains its panels');
-  assert.match(rule('.console-agent .agentcol__body'), /flex: 1 1 auto; min-height: 0;/, 'the transcript may shrink instead of forcing the approval under the dock');
-  assert.match(rule('.console-agent .agentcol__scroll'), /min-height: 0;[^}]*overflow-y: auto;/, 'the overflow belongs to the transcript');
-  assert.match(rule('.console-agent .agentcol__foot'), /display: none;/, 'Console does not repeat its fourteen preset prompts in the dock');
-  assert.match(rule('.console-agent .agentcol__dock'), /max-height: 260px; overflow-y: auto;/, 'a long approval or settings panel scrolls without overlapping other controls');
+test('Console uses the published scrolling kit without lab-owned dock overrides', () => {
+  assert.equal(existsSync(new URL('../web/src/console-preview.css', import.meta.url)), false);
+  assert.equal(existsSync(new URL('../web/src/ConsoleViews.jsx', import.meta.url)), false);
+  const css = readFileSync(new URL('../web/src/agent-run/console.css', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../web/src/app.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(app, /^\s*\.(?:agentcol|evcol|turn|composer)(?:[\s.{:#[])/m, 'the lab does not override pinned agent, evidence or transcript CSS');
+  assert.match(css, /\.console-view \[data-flow="console"\] \.agentcol__scroll \{[^}]*overflow-y:\s*auto;/, 'the transcript owns its scrolling');
+  const dock = css.match(/\.console-view \[data-flow="console"\] \.agentcol__dock \{([^}]*)\}/)?.[1];
+  assert.ok(dock, 'the pinned Console styles its dock');
+  const agentCss = readFileSync(new URL('../web/src/agent-run/agent-run.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(app, /\.agentcol__dock\b/, 'no lab-owned dock rule may cap or clip Jump to latest (#1143)');
+  const kitCss = `${css}\n${agentCss}`.replace(/\/\*[\s\S]*?\*\//g, '');
+  const dockRules = [...kitCss.matchAll(/(?:^|\})\s*([^{}]*\.agentcol__dock(?:\s*|\s*:\w+(?:\([^)]*\))?))\s*\{([^}]*)\}/g)]
+    .filter(([, selector]) => !selector.includes('>'));
+  assert.ok(dockRules.length > 0, 'the kit dock rules are present');
+  for (const [, , declaration] of dockRules) assert.doesNotMatch(declaration, /\boverflow(?:-y)?\s*:\s*(auto|scroll|hidden|clip|overlay)\b/, 'dock clipping or scrolling hides the absolutely positioned Jump to latest pill; only its approval card may scroll (#1143)');
 });
 
 test('the browser Story adapter stays browser-owned, so the Docker build needs no server source', () => {
@@ -127,7 +131,7 @@ test('the browser Story adapter stays browser-owned, so the Docker build needs n
   const prompts = readFileSync(new URL('../server/src/chapters/prompts.js', import.meta.url), 'utf8');
   assert.doesNotMatch(app, /from ['"].*server\//, 'a Web build cannot depend on server-only source files');
   assert.match(prompts, /export \{ STORY_SITE \} from ['"]\.\.\/\.\.\/\.\.\/web\/src\/storySite\.js['"];/, 'the server and browser share one safe Story copy source');
-  assert.match(app, /import \{ STORY_SITE \} from ['"]\.\/storySite\.js['"];/);
+  assert.match(app, /import \{ ConsoleStoryApi, STORY_SITE \} from ['"]\.\/storySite\.js['"];/);
   assert.match(adapter, /export const STORY_SITE =/);
   const dockerfile = readFileSync(new URL('../Dockerfile', import.meta.url), 'utf8');
   assert.doesNotMatch(dockerfile, /^COPY server .*RUN npm run build/ms, 'server source must not be copied into the browser build');

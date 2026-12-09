@@ -26,7 +26,7 @@ import { installPageScroll } from "./pageScroll.js";
  *   demoStory    { value: 'demo'|'story', onChange(v), disabledReason? }; wire with shared/story's useStoryView(prefix)
  *   present      { active, onToggle }
  *   talkTrack    { active, onToggle }
- *   onReset      fn
+ *   onReset      fn; return exactly false to cancel the shared Start over event (a cancelled confirmation); undefined preserves it
  *   extra        { node, sheet } (or a bare node, drawn in the row only)
  *   help         { href?, onClick?, label?, title? }; with href the item opens it in a new tab, else it calls onClick (default #readme)
  *   version      string, e.g. "v1.4.2"; the Help menu's "What's new in v1.4.2"
@@ -278,6 +278,12 @@ export default function TopMenu({
   }, [fit]);
 
   const closeSheet = (fn) => () => { setSheetOpen(false); fn?.(); };
+  // Criterion 25: Top Menu Reset also starts over the agent chat. A lab's exact false is its cancelled
+  // confirmation, not a second reset: preserve the conversation and any pending approval on both surfaces.
+  const reset = () => {
+    if (onReset?.() === false) return;
+    try { window.dispatchEvent(new CustomEvent("lab:top-menu-reset")); } catch { /* a headless test DOM may not dispatch */ }
+  };
   const helpAction = help && (help.onClick || (() => { window.location.hash = "#readme"; }));
   const hasHelpMenu = Boolean(help || version || (postman?.repo && postman?.slug));
   const verticalOpts = (vertical?.options || []).map((o) => (typeof o === "object" ? o : { id: o, label: o }));
@@ -352,7 +358,7 @@ export default function TopMenu({
           </button>
         )}
         {onReset && (
-          <button type="button" className="tbtn tbtn--squeeze hide-sm" data-testid="reset" data-cat="T5" onClick={onReset} aria-label="Reset the lab" title="Reset the lab"><Icon d={ICONS.reset} /><span className="tbtn__label">Reset</span></button>
+          <button type="button" className="tbtn tbtn--squeeze hide-sm" data-testid="reset" data-cat="T5" onClick={reset} aria-label="Reset the lab" title="Reset the lab"><Icon d={ICONS.reset} /><span className="tbtn__label">Reset</span></button>
         )}
         {extraNode && <span className="top-menu__extra tbtn--lp hide-sm" data-cat="T6">{extraNode}</span>}
         {hasHelpMenu && (
@@ -440,6 +446,22 @@ export default function TopMenu({
               </div>
             )
             : children}
+          {mode && (
+            <div className="pop__row">
+              <span className="section-label" id="sheet-mode">Mode</span>
+              <div className="seg" role="group" aria-labelledby="sheet-mode" data-testid="sheet-mode-seg">
+                <button type="button" aria-pressed={mode.value === "mock"} data-testid="sheet-mode-mock" onClick={() => mode.value !== "mock" && mode.onChange("mock")}>Mock</button>
+                <button
+                  type="button"
+                  aria-pressed={mode.value === "real"}
+                  aria-disabled={mode.realAvailable === false}
+                  data-testid="sheet-mode-real"
+                  title={mode.realAvailable === false ? (mode.realHint || "Real is not configured. Mock keeps working.") : (mode.realHintAlways ? (mode.realHint || undefined) : undefined)}
+                  onClick={() => { if (mode.realAvailable !== false && mode.value !== "real") mode.onChange("real"); }}
+                >Real{mode.realAvailable === false && <Icon d={ICONS.lock} />}</button>
+              </div>
+            </div>
+          )}
           {demoStory && (
             <div className="pop__row">
               <span className="section-label" id="sheet-story">Demo or Story</span>
@@ -453,7 +475,7 @@ export default function TopMenu({
           <div className="sheet__tools">
             {present && <button type="button" className="tbtn" aria-pressed={present.active} data-testid="sheet-present" onClick={closeSheet(present.onToggle)}>{present.active ? "Exit present" : "Present"}</button>}
             {talkTrack && <button type="button" className="tbtn" aria-pressed={talkTrack.active} data-testid="sheet-talk-track" onClick={closeSheet(talkTrack.onToggle)}>Talk track</button>}
-            {onReset && <button type="button" className="tbtn" data-testid="sheet-reset" onClick={closeSheet(onReset)}>Reset</button>}
+            {onReset && <button type="button" className="tbtn" data-testid="sheet-reset" onClick={closeSheet(reset)}>Reset</button>}
             {extraSheet}
             {help && (help.href
               ? <a className="tbtn" href={help.href} target="_blank" rel="noreferrer" data-testid="sheet-help-link" onClick={closeSheet(help.onClick)}>{help.label || "Help for this lab"}</a>

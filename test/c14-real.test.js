@@ -237,10 +237,10 @@ test('Real C14 missing settings name only configuration and perform no Slack or 
 });
 
 // Route tests exercise workspace ownership and durable single-use consumption, not just the adapter.
-async function withRealRoute({ expiresAt = '2099-12-07T14:10:00.000Z', failRetry = false, pendingRetry = false, unreadableRetry = false } = {}, verify) {
+async function withRealRoute({ expiresAt = '2099-12-07T14:10:00.000Z', failInitialize = false, failRetry = false, pendingRetry = false, unreadableRetry = false } = {}, verify) {
   let time = new Date('2026-12-07T14:00:00.000Z'); let toolCalls = 0;
   const gateway = recorder((req) => {
-    if (req.body.method === 'initialize') return init(req.body);
+    if (req.body.method === 'initialize') { if (failInitialize) throw new Error('The initial synthetic MCP exchange failed.'); return init(req.body); }
     if (req.body.method === 'notifications/initialized') return new Response(null, { status: 204 });
     toolCalls += 1;
     if (toolCalls === 1) return json({ jsonrpc: '2.0', id: req.body.id, error: { code: -32600, message: 'External approval required.', data: { status: 'pending_approval', instruction_id: 'ins_route_held', expires_at: expiresAt, reason: 'Awaiting an external human decision.', policy_ids: ['lab-opensearch-hitl-hold:1'] } } }, 403);
@@ -265,6 +265,14 @@ async function withRealRoute({ expiresAt = '2099-12-07T14:10:00.000Z', failRetry
   try { await verify({ call: chapterCall, gateway, tools: () => toolCalls, expire: () => { time = new Date('2100-01-01T00:00:00.000Z'); } }); }
   finally { await new Promise((resolve) => server.close(resolve)); }
 }
+
+test('Real C14 keeps an incomplete first run restorable inside the safe run-c14 namespace', async () => withRealRoute({ failInitialize: true }, async ({ call }) => {
+  const opened = await call('/api/run/c14', {});
+  assert.equal(opened.status, 200); assert.match(opened.data.runWarning, /configured upstream could not be reached/);
+  assert.match(opened.data.id, /^run-c14-[A-Za-z0-9._-]+$/);
+  const read = await call(`/api/run/${opened.data.id}/file`, undefined);
+  assert.equal(read.status, 200); assert.equal(read.data.id, opened.data.id);
+}));
 
 test('Real C14 route binds the approval to its workspace hold, preserves that run and consumes before dispatch', async () => withRealRoute({}, async ({ call, gateway, tools }) => {
   assert.equal((await call('/api/mode', { source: 'real' })).status, 200);
