@@ -202,7 +202,7 @@ function Console({ prompts = [], busy = false, onFill, onAsk, agent, labId, run,
       <section className="console-diagram console-card" aria-label="Request flow">
         <h2 className="console-label">How your agent works</h2>
         {refusal && <p className="console-refusal" role="status" data-testid="console-refusal"><strong>Refused at {refusal.hop.to}</strong>: {refusal.reason}</p>}
-        {!!hops.length && !evidenceUnavailable && (() => { const p = runProgress({ hops, shown }); return <p className="sr-only" role="status" data-testid="console-progress-status" data-state={p.state}>{p.accessible}</p>; })()}
+        {!!hops.length && !evidenceUnavailable && (() => { const p = runProgress({ hops, shown, decision: run?.decision }); return <p className="sr-only" role="status" data-testid="console-progress-status" data-state={p.state}>{p.accessible}</p>; })()}
         <div className="console-diagram__canvas" data-testid="console-diagram-canvas" style={{ height: diagram.height }}>
           {(hops.length || graph?.nodes?.length) && !evidenceUnavailable ? <TopologyView hops={hops} shown={shown} selected={run?.selected} onSelect={select} graph={graph} JsonView={run?.JsonView} runKey={run?.runKey} futureEdges fitRoutes poppyFlow={poppyFlow} explain={intro?.node} />
             : evidenceUnavailable ? evidenceState("Reading the run’s evidence. The request flow will appear when it is ready.")
@@ -267,8 +267,11 @@ function ownsLayout(root) {
 // One lab element, one ShellBar, one agent host. Only Console and Details move that host; neither view
 // owns an AgentColumn. No Classic destination, Story controller or pop-up story wiring belongs here.
 // run: { hops (all reported), shown (revealed), live (the lab's useRevealedHops), selected, onSelect,
-//        runKey, JsonView, expectAct, mode: "mock" | "real", evidenceReady, error, retry }.
-//        evidenceReady: false reports deferred evidence; error reports a failed request; retry optionally re-requests it.
+//        runKey, JsonView, expectAct, mode: "mock" | "real", evidenceReady, error, retry, decision }.
+// evidenceReady: false reports deferred evidence; error reports a failed request; retry optionally re-requests it.
+// An optional run.decision (outcome/decision/status string) is the overall run/test result for its
+// progress banner: PERMIT stays complete despite an expected refused hop, DENY stays refused.
+// Without it the legacy hop-derived fallback applies. Hop evidence still retains the actual refusal.
 export default function ConsoleViews(props) {
   const { details } = props;
   if (details && typeof details !== "function" && ownsLayout(details)) throw new Error("ConsoleViews element details must wrap <AgentSlot />, not own an AgentRunLayout");
@@ -290,9 +293,7 @@ function ConsoleFrame({ labId, prompts = [], usedPrompts, busy, onFill, onAsk, s
   const placedAgent = <div className={view === "console" ? "console-agent" : "console-agent--standard"} data-flow={view}>{agent}</div>;
   // Console is the working surface, not an outer-Story controller. Details keeps the lab's
   // existing Demo | Story and lifecycle behavior in the same shared ShellBar.
-  const brandedShell = view === "console"
-    ? { ...shellBar, brand: { ...shellBar.brand, logo: { src: "./branding/ping-identity.svg", alt: "Ping Identity", width: 138, height: 24 } }, demoStory: undefined }
-    : shellBar;
+  const brandedShell = view === "console" ? { ...shellBar, demoStory: undefined } : shellBar;
   // An external lab shell composes its current lab controls itself, before these kit-only switches.
   // Feeding the emitted controls back into lab extras would recursively retain stale destinations.
   const own = externalHeader ? null : shellBar.extra;

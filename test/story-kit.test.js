@@ -17,14 +17,15 @@ const meta = process.env.AI_CONTROL_SOURCE_REPO ? path.resolve(process.env.AI_CO
 const source = 'c50a3e4cdf054321517ead9ab45bb485be22b20d';
 const consoleSource = 'a4b58a234a889d3494beadf8ceade4524ab89723';
 const consoleKitBase = '8060267f1c359963a550cdb530df7c0fa69bf943';
-// Provisional exact head of DRAFT kit PR #1220; re-pin Agent Run and Top Menu to the merged
-// kit commit after that PR merges. Other folders retain their prior reviewed head.
-const agentRunSource = 'a64d4ce0641410715e294a846ab63bb9d17ae5d1';
+// Merged main commit for the reviewed Console follow-ups; unchanged folders retain
+// their prior reviewed heads.
+const mergedConsoleSource = 'd32671d2a12b5f966a7435558ef859138cc7131c';
 const pins = {
   'shared/story': consoleSource,
-  'shared/agent-run': agentRunSource,
+  'shared/agent-run': mergedConsoleSource,
   'shared/evidence': consoleSource,
-  'shared/top-menu': agentRunSource,
+  'shared/top-menu': mergedConsoleSource,
+  'shared/diagram-kit': mergedConsoleSource,
 };
 const sourceOf = (p) => Object.entries(pins).find(([dir]) => p.startsWith(`${dir}/`))?.[1] || source;
 const gitMeta = (args, options = {}) => {
@@ -149,10 +150,9 @@ describe('Optional canonical-source verification', () => {
     gitMeta(['merge-base', '--is-ancestor', source, consoleSource]);
     assert.equal(source, gitMeta(['rev-parse', source], { encoding: 'utf8' }).trim());
     assert.equal(consoleSource, gitMeta(['rev-parse', consoleSource], { encoding: 'utf8' }).trim());
-    // The DRAFT branch starts from an equivalent mock-publication commit rather than the local
-    // provenance parent; its original patch SHA is the content equivalence checkpoint.
-    gitMeta(['merge-base', '--is-ancestor', consoleKitBase, agentRunSource]);
-    assert.equal(agentRunSource, gitMeta(['rev-parse', agentRunSource], { encoding: 'utf8' }).trim());
+    gitMeta(['merge-base', '--is-ancestor', consoleKitBase, mergedConsoleSource]);
+    gitMeta(['merge-base', '--is-ancestor', mergedConsoleSource, sourceMain]);
+    assert.equal(mergedConsoleSource, gitMeta(['rev-parse', mergedConsoleSource], { encoding: 'utf8' }).trim());
   });
 
   itCanonical('keeps every vendored byte canonical and every source hash pin valid', () => {
