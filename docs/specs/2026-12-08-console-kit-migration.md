@@ -1,6 +1,6 @@
 # Shared ConsoleViews migration spec
 
-**Status:** corrective-kit verification and independent exact-diff review complete before one provisional local commit; checker limitations remain  **Owner:** curtismu7
+**Status:** merged-main re-pin committed locally as a measurement-only candidate; independent exact-diff review NOT READY/P2 for initial+Reset diagram acceptance; checker limitations remain  **Owner:** curtismu7
 
 ## Goal
 Replace only the provisional lab-owned Console with shared `ConsoleViews` from AI-DEMO-Standalone commit `c50a3e4cdf054321517ead9ab45bb485be22b20d`. Console opens first; Show details opens the existing Agent + Evidence experience on the same conversation and run. This supersedes the provisional preview spec where they differ.
