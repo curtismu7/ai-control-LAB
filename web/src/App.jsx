@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import ConsoleViews, { consoleViewKey, nextConsoleStep, startConsoleViewOf } from './agent-run/ConsoleViews.jsx';
+import { isValidElement, useCallback, useEffect, useRef, useState } from 'react';
+import ConsoleViews, { nextConsoleStep } from './agent-run/ConsoleViews.jsx';
 import AgentColumn from './agent-run/AgentColumn.jsx';
+import ShellBar from './top-menu/ShellBar.jsx';
 import EvidenceColumn from './agent-run/EvidenceColumn.jsx';
 import useRevealedHops from './agent-run/useRevealedHops.js';
 import useChatResume from './agent-run/useChatResume.js';
@@ -87,8 +88,8 @@ export default function App() {
   const [modeError, setModeError] = useState('');
   const [storyOn, setStoryOn] = useState(() => readView(LAB_ID) === 'story');
   useEffect(() => { const update = (event) => setStoryOn(event.detail?.on === true); window.addEventListener('story:view', update); return () => window.removeEventListener('story:view', update); }, []);
-  const [consoleView, setConsoleView] = useState(() => startConsoleViewOf(LAB_ID));
-  const consoleViewRef = useRef(consoleView); consoleViewRef.current = consoleView;
+  const [consoleShell, setConsoleShell] = useState({ view: 'console', extra: null });
+  const consoleView = consoleShell.view;
   const [draft, setDraft] = useState('');
   const [turns, setTurns] = useState([]);
   const [runs, setRuns] = useState({});
@@ -324,18 +325,27 @@ export default function App() {
   const evidenceShown = live.shown.map((hop) => detailEvidenceHops.find((prepared) => prepared.n === hop.n)).filter(Boolean);
   const working = busy || live.playing;
   const usedPrompts = turns.map((turn) => turn.you).filter(Boolean);
-  // The pinned Console keeps Story outside its controller. This lab adapter synchronizes the
-  // two supported shell controls and navigates through their public view switch, never a run.
-  const changeConsoleView = useCallback((next) => {
-    if (!['console', 'details'].includes(next) || consoleViewRef.current === next) return;
-    document.querySelector('[data-testid="extra-view-switch"]')?.click();
-  }, []);
-  useEffect(() => {
-    const update = () => {
-      try { const next = JSON.parse(sessionStorage.getItem(consoleViewKey(LAB_ID)) || 'null'); if (['console', 'details'].includes(next)) setConsoleView(next); } catch { /* an old value leaves the current view unchanged */ }
+  // The external shell owns neither destination: it composes the kit-emitted switch controls,
+  // and Story delegates to those exact callbacks. No storage polling, DOM query or second
+  // view controller is involved. Refs keep late Story steps on the current destination.
+  const shellDestination = useRef({ view: consoleView, go: null });
+  shellDestination.current = { view: consoleView, go: consoleShell.extra?.go || null };
+  const onConsoleViewChange = useCallback((next, emitted) => {
+    const go = {};
+    const collect = (node) => {
+      if (!isValidElement(node)) return;
+      if (node.props.onSwitch) go[node.props.label === 'Console view' ? 'console' : 'details'] = node.props.onSwitch;
+      for (const child of Array.isArray(node.props.children) ? node.props.children : [node.props.children]) collect(child);
     };
-    window.addEventListener('click', update); window.addEventListener('story:view', update);
-    return () => { window.removeEventListener('click', update); window.removeEventListener('story:view', update); };
+    collect(emitted?.node);
+    setConsoleShell({ view: next, extra: { ...emitted, go } });
+  }, []);
+  const changeConsoleView = useCallback((next) => {
+    if (!['console', 'details'].includes(next) || shellDestination.current.view === next) return;
+    const go = shellDestination.current.go?.[next];
+    // The desktop and sheet copies carry the same go() closure. Prefer the visible
+    // control; when the desktop row is hidden, its sheet counterpart is mounted by Menu.
+    go?.();
   }, []);
   const auto = useAutoStory({ labId: LAB_ID, site: STORY_SITE, prompts, enabled: mode === 'mock', root: globalThis.document,
     api: ConsoleStoryApi({ view: consoleView === 'details' ? 'details' : 'site', setView: changeConsoleView, onAsk: ask, busy: working, story: { answerHold: (approve) => { if (approve && activeRun?.source === 'mock' && activeRun?.hold?.status === 'pending') return decideC14('approve'); }, runHops: () => activeRun?.hops || [], held: activeRun?.hold?.status === 'pending' && !activeRun?.decisionResolved, mode, modeKnown } }) });
@@ -384,9 +394,11 @@ export default function App() {
   const agent = <Agent prompts={prompts} ask={ask} agent={{ initials: 'PA', name: 'Personal agent', actingFor: 'Alex Morgan' }} status={busy ? 'running' : activeRun?.decision?.outcome === 'DENY' ? 'refused' : 'ready'} now={nowOf(live)} turns={visibleTurns} live={live} scrollKey={turns.length}
     chips={{ label: 'What to type · one PingAir day', tryNext: false, items: prompts.map((p) => ({ id: p.id, text: p.text, title: p.title, onPick: () => ask(p.text, p) })) }}
     composer={{ kind: 'chat', value: draft, onChange: setDraft, onSubmit: submitDraft, running: working, history: usedPrompts, maxLength: 10240, placeholder: 'Choose a chapter prompt or ask your travel assistant…', step: { disabled: !nextConsoleStep({ hops: revealHops, live }), onStep: () => live.stepForward(), title: nextConsoleStep({ hops: revealHops, live }) ? 'Reveal one entry from the current run; sends nothing' : live.held ? 'Answer the current approval before revealing another entry' : 'Available while an existing run is paused with another entry to reveal' } }} panel={<ChapterSettings chapter={{ id: currentChapter, title: info?.realByChapter?.find((c) => c.id === currentChapter)?.title || 'MCP: allow all, allow some, block' }} source={mode} guardOff={currentChapter === 'c6' && activeRun?.chapter === 'c6' && turns.some((turn) => turnRuns[turn.id] === activeRunId && turn.ucId === 'c6' && turn.settings?.ai_guard === 'off' && turn.status === 'done' && activeRun?.hops?.some((hop) => hop.kind === 'guard-check' && hop.response?.body?.action === 'uninspected'))} settings={settings} onChange={setSettings} busy={busy} onRerun={() => { const p = prompts.find((item) => item.id === currentChapter); if (p) ask(p.text, p); }} />} />;
+  const shellBar = { brand: { mark: 'PA', name: 'AI Control · PingAir', href: '#' }, mode: { value: mode || 'mock', onChange: chooseMode, realAvailable: info?.realAvailable === true, realHint }, demoStory: consoleView === 'details' && mode === 'mock' ? auto.demoStory : undefined, theme: { value: theme, onChange: setTheme }, fontSize: { value: fontSize, onChange: setFontSize }, onReset: () => window.confirm('Reset the lab? This clears the conversation and its shown evidence.'), version: `v${info?.version || '0.1.0'}` };
   return <>
-    <ConsoleViews labId={LAB_ID} user={USER} prompts={prompts} usedPrompts={usedPrompts} busy={working || !modeKnown} onFill={setDraft} onAsk={ask} agent={agent} intro={CONSOLE_INTRO}
-      shellBar={{ brand: { mark: 'PA', name: 'AI Control · PingAir', href: '#' }, mode: { value: mode || 'mock', onChange: chooseMode, realAvailable: info?.realAvailable === true, realHint }, demoStory: mode === 'mock' ? auto.demoStory : undefined, extra: { node: consoleStoryToggle, sheet: consoleStoryToggle }, theme: { value: theme, onChange: setTheme }, fontSize: { value: fontSize, onChange: setFontSize }, onReset: () => window.confirm('Reset the lab? This clears the conversation and its shown evidence.'), version: `v${info?.version || '0.1.0'}` }}
+    <ShellBar {...shellBar} extra={{ node: <>{consoleStoryToggle}{consoleShell.extra?.node}</>, sheet: <>{consoleStoryToggle}{consoleShell.extra?.sheet}</> }} />
+    <ConsoleViews externalHeader onViewChange={onConsoleViewChange} labId={LAB_ID} user={USER} prompts={prompts} usedPrompts={usedPrompts} busy={working || !modeKnown} onFill={setDraft} onAsk={ask} agent={agent} intro={CONSOLE_INTRO}
+      shellBar={shellBar}
       layoutProps={{ onStartOver: startOver, denyHeld: async () => false, heldAt: 'the configured AI Control product', evidence }}
       details={(slot) => <main className="page aic-work" id="main"><h1 className="sr-only">One PingAir day: agent and evidence</h1>{slot}</main>}
       run={{ id: activeRun?.id || null, hops: detailEvidenceHops, shown: evidenceShown, live, selected, onSelect: setSelected, mode: mode || 'mock', runKey: activeRunId || '', JsonView: JsonPane, evidenceReady: !activeRun || Boolean(runEvidence.data), error: runEvidence.error, retry: runEvidence.retry }}

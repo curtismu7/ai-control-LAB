@@ -185,6 +185,11 @@ export default function TopMenu({
   const menuBtn = useRef(null);
   const sheetRef = useRef(null);
   const sheetId = `top-menu-sheet-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  // Desktop and phone both run the lab Reset and the agent's Start-over bridge exactly once.
+  const reset = () => {
+    if (onReset?.() === false) return;
+    try { window.dispatchEvent(new CustomEvent("lab:top-menu-reset")); } catch { /* a headless test DOM may not dispatch */ }
+  };
   const onVersionClick = onVersion || (() => setNotesOpen(true));
   const helpKeys = useMenu(helpOpen, setHelpOpen, helpBtn, helpMenu);
   const whoKeys = useMenu(whoOpen, setWhoOpen, whoBtn, whoMenu);
@@ -280,10 +285,6 @@ export default function TopMenu({
   const closeSheet = (fn) => () => { setSheetOpen(false); fn?.(); };
   // Criterion 25: Top Menu Reset also starts over the agent chat. A lab's exact false is its cancelled
   // confirmation, not a second reset: preserve the conversation and any pending approval on both surfaces.
-  const reset = () => {
-    if (onReset?.() === false) return;
-    try { window.dispatchEvent(new CustomEvent("lab:top-menu-reset")); } catch { /* a headless test DOM may not dispatch */ }
-  };
   const helpAction = help && (help.onClick || (() => { window.location.hash = "#readme"; }));
   const hasHelpMenu = Boolean(help || version || (postman?.repo && postman?.slug));
   const verticalOpts = (vertical?.options || []).map((o) => (typeof o === "object" ? o : { id: o, label: o }));
@@ -436,7 +437,7 @@ export default function TopMenu({
       )}
       {/* Phone menu sheet: the nav, then every tool in the bar's order, then the View body */}
       {sheetOpen && (
-        <nav className="sheet" id={sheetId} ref={sheetRef} aria-label="Menu" data-testid="menu-sheet">
+        <nav className="sheet" id={sheetId} ref={sheetRef} aria-label="Menu" data-testid="menu-sheet" onClick={(event) => { if (event.target.closest("[data-top-menu-close]")) { setSheetOpen(false); menuBtn.current?.focus(); } }}>
           {navItems.length > 0
             ? (
               <div className="sheet__nav">

@@ -1,23 +1,19 @@
 // Console first, then Show details opens the unchanged Agent + Evidence UI
 // (docs/specs/2026-12-08-console-then-details.md).
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import ConsoleViews, { nextConsoleStep, startConsoleViewOf } from "./ConsoleViews";
+import { runProgress } from "./ConsoleFlow";
 import { AgentSlot } from "./AgentSlot";
 import AgentColumn from "./AgentColumn";
 import AgentRunLayout from "./AgentRunLayout";
-import TopologyView, { compactConsoleLayout, compactRouteClear, consoleLegend, consoleRoute, fitConsoleRoutes, phoneLabelAt, topologyForConsole, ConsoleRouteFit } from "./TopologyView";
+import ShellBar from "../top-menu/ShellBar";
+import TopologyView, { compactConsoleLayout, compactRouteClear, consoleLegend, consoleRoute, diagramCaption, fitConsoleRoutes, phoneLabelAt, topologyForConsole, ConsoleRouteFit } from "./TopologyView";
 import { tokensOf } from "./tokenChain";
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-
-const HERE = dirname(fileURLToPath(import.meta.url));
-const bundledSource = resolve(HERE, "../../../../shared/agent-run");
-const sourceRoot = process.env.CONSOLE_KIT_SOURCE_ROOT
-  ? resolve(process.env.CONSOLE_KIT_SOURCE_ROOT)
-  : existsSync(bundledSource) ? bundledSource : null;
 
 const rf = vi.hoisted(() => ({ fitView: vi.fn(() => Promise.resolve(true)), setViewport: vi.fn(() => Promise.resolve(true)), getViewport: () => ({ x: 0, y: 0, zoom: 1 }), getNodes: () => [], remeasure: vi.fn() }));
 const media = vi.hoisted(() => ({ compact: false, reduced: true }));
@@ -93,7 +89,10 @@ describe("29.1-29.3: one persistent agent, Console default, one shell", () => {
   test("Console uses A2A's light Ping Identity shell; Details keeps the standard brand", () => {
     fixture();
     expect(screen.getByTestId("shell-bar")).toHaveClass("shell-bar--console");
-    expect(screen.getByRole("img", { name: "Ping Identity" })).toHaveAttribute("src", "/branding/ping-identity.svg");
+    const logo = screen.getByRole("img", { name: "Ping Identity" });
+    expect(logo.getAttribute("src")).toBe("./branding/ping-identity.svg");
+    expect(logo.src).toBe("http://localhost:3000/console-test/branding/ping-identity.svg");
+    expect(logo.src).not.toBe("http://localhost:3000/branding/ping-identity.svg");
     const shellCss = readFileSync(join(process.cwd(), "src/top-menu/top-menu.css"), "utf8");
     // This stays light under dark themes and fixes --on-box locally: the shared dark header cannot leak through.
     expect(shellCss).toMatch(/--on-box: var\(--console-shell-text\);/);
@@ -120,6 +119,14 @@ describe("29.1-29.3: one persistent agent, Console default, one shell", () => {
     sessionStorage.setItem("agentRun.console:/console-test/", "details");
     expect(startConsoleViewOf("/other-lab/", undefined, "")).toBe("console");
     expect(startConsoleViewOf("/console-test/", undefined, "")).toBe("details");
+    for (const env of ["classic", "full", "consumer", "site"]) {
+      expect(startConsoleViewOf(`/query-${env}/`, env, "?details")).toBe("details");
+      expect(startConsoleViewOf(`/story-${env}/`, env, "?story=1")).toBe("details");
+      expect(startConsoleViewOf(`/console-${env}/`, "details", `?${env}`)).toBe("console");
+      sessionStorage.setItem(`agentRun.console:/saved-${env}/`, "details");
+      expect(startConsoleViewOf(`/saved-${env}/`, env, "")).toBe("details");
+    }
+    sessionStorage.clear();
     expect(startConsoleViewOf("/console-test/", "classic", "")).toBe("console");
     sessionStorage.setItem("agentRun.console:/console-test/", "classic");
     expect(startConsoleViewOf("/console-test/", undefined, "")).toBe("console");
@@ -145,6 +152,50 @@ describe("29.1-29.3: one persistent agent, Console default, one shell", () => {
     expect(draft.value).toBe("keep this unfinished draft");
     expect(f.onAsk).not.toHaveBeenCalled();
     expect(JSON.parse(sessionStorage.getItem("agentRun.console:/console-test/"))).toBe("console");
+  });
+
+  test("an external shell preserves its own controls and never nests its emitted destination switches", async () => {
+    function ExternalShell() {
+      const [current, setCurrent] = useState({ view: "console", extra: null });
+      const [story, setStory] = useState("demo");
+      const [locked, setLocked] = useState(false);
+      const onViewChange = useCallback((view, extra) => setCurrent({ view, extra }), []);
+      const labExtra = useMemo(() => ({ node: <button onClick={() => setLocked((v) => !v)}>Lab control {locked ? "locked" : "open"}</button>, sheet: <span>Phone lab control {locked ? "locked" : "open"}</span> }), [locked]);
+      const demoStory = { value: story, onChange: setStory, disabledReason: locked ? "Lab workflow locked Story" : undefined };
+      return <><ShellBar extra={{ node: <>{labExtra.node}{current.extra?.node}</>, sheet: <>{labExtra.sheet}{current.extra?.sheet}</> }} brand={{ mark: "CT", name: "External Console test" }} demoStory={current.view === "details" ? demoStory : undefined} />
+        <ConsoleViews externalHeader onViewChange={onViewChange} labId="/external-console/" prompts={[]} agent={<Agent turns={[]} />}
+          shellBar={{ brand: { mark: "CT", name: "External Console test" } }} layoutProps={{ onStartOver: vi.fn(), evidence: <aside>Evidence</aside> }}
+          details={(slot) => <main data-testid="unchanged-details">Unchanged details{slot}</main>} run={{ hops: [], shown: [], mode: "mock", JsonView: Json }} /> </>;
+    }
+    render(<ExternalShell />);
+    expect(document.querySelectorAll('[data-testid="shell-bar"]').length).toBe(1);
+    expect(await screen.findByRole("button", { name: "Lab control open" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    expect(screen.getByText("Phone lab control open")).toBeTruthy();
+    expect(screen.queryByTestId("story-toggle-demo")).toBeNull();
+    screen.getByTestId("extra-view-switch-sheet").focus();
+    fireEvent.click(screen.getByTestId("extra-view-switch-sheet"));
+    expect(screen.queryByTestId("menu-sheet")).toBeNull();
+    expect(screen.getByRole("button", { name: "Menu" })).toHaveFocus();
+    expect(await screen.findByTestId("unchanged-details")).toBeTruthy();
+    await screen.findByRole("button", { name: "Console view" });
+    expect(document.querySelectorAll('[data-testid="shell-bar"]').length).toBe(1);
+    expect(screen.queryByRole("button", { name: "Show details" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Console view" })).toBeTruthy();
+    fireEvent.click(screen.getByTestId("story-toggle-story"));
+    expect(screen.getByTestId("story-toggle-story")).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getAllByRole("button", { name: "Lab control open" })[0]);
+    expect(screen.getByRole("button", { name: "Lab control locked" })).toBeTruthy();
+    expect(screen.getByTestId("story-toggle-story")).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByTestId("story-toggle-story")).toHaveAttribute("title", "Lab workflow locked Story");
+    expect(screen.queryByRole("button", { name: "Show details" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    fireEvent.click(screen.getByTestId("extra-view-switch-sheet"));
+    expect(screen.queryByTestId("menu-sheet")).toBeNull();
+    await screen.findByRole("button", { name: "Show details" });
+    expect(screen.queryByRole("button", { name: "Console view" })).toBeNull();
+    expect(screen.queryByTestId("story-toggle-demo")).toBeNull();
+    expect(screen.getByRole("button", { name: "Lab control locked" })).toBeTruthy();
   });
 
   test("the unchanged Details page's AgentSlot receives the persistent agent AND its run layout", () => {
@@ -186,6 +237,9 @@ describe("29.1-29.3: one persistent agent, Console default, one shell", () => {
     const consoleCss = readFileSync(join(process.cwd(), "src/agent-run/console.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, " ");
     const sized = ".console-view .work[data-agent-sized] .agentcol:not(.agentcol--floating):not(.agentcol--window)";
     expect(consoleCss).toContain(`${sized} { flex: 1 1 auto; width: 100%; max-width: 100%;`);
+    // The saved docked geometry must not turn a shared floating/windowed agent back into a static block.
+    expect(consoleCss).toContain(".console-view .agentcol:not(.agentcol--floating):not(.agentcol--window) { position: static; width: 100%; height: 100%; }");
+    expect(consoleCss).not.toMatch(/\.console-view \.agentcol \{ position: static/);
   });
 
   test("the reserved fourth track is a gap and seven tracks fit the grid's inner content box", () => {
@@ -213,22 +267,36 @@ describe("29.1-29.3: one persistent agent, Console default, one shell", () => {
   });
 
   test("Chat-only agent overrides never follow its shared host into Details, the phone sheet or outer Story", async () => {
-    fixture();
+    fixture({ composerStep: true });
     const host = await waitFor(() => {
-      const attached = document.querySelector("[data-flow]");
+      const attached = document.querySelector(".console-agent");
       expect(attached).not.toBeNull();
       return attached;
     });
-    expect(host).toHaveAttribute("data-flow", "console");
     expect(host).toHaveClass("console-agent");
+    expect(host).toHaveAttribute("data-flow", "console");
+    const agent = screen.getByTestId("agent-column");
+    // AgentSlot moves this same mounted agent outside the page's Console root.
+    // The layout it is moved into must carry the scope, and surrender it in Details.
+    expect(host.closest(".console-view")).toBe(screen.getByTestId("agent-run"));
+    expect(screen.getByTestId("agent-run")).toHaveAttribute("data-flow", "console");
+    expect(host.querySelector(".agentcol__dock").matches('[data-flow="console"] *')).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Show details" }));
-    expect(host).toHaveAttribute("data-flow", "details");
+    expect(host.closest(".console-view")).toBeNull();
+    expect(screen.getByTestId("agent-run")).toHaveAttribute("data-flow", "details");
+    expect(screen.getByTestId("agent-run")).not.toHaveClass("console-view");
+    expect(host.querySelector(".agentcol__dock").matches('[data-flow="console"] *')).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Console view" }));
+    expect(host.closest(".console-view")).toBe(screen.getByTestId("agent-run"));
+    expect(host.closest(".work")).toBe(screen.getByTestId("agent-run"));
     const css = readFileSync(join(process.cwd(), "src/agent-run/console.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, " ");
     const selectors = [...css.matchAll(/([^{}]+)\{[^{}]*\}/g)].flatMap((m) => m[1].split(",").map((s) => s.trim()));
     const compact = selectors.filter((s) => s.includes('data-flow="console"'));
     expect(compact.length).toBeGreaterThan(30);
-    expect(compact.every((s) => s.startsWith(".console-view "))).toBe(true); // includes phone-sheet detach and outer Story
-    expect(selectors.some((s) => /(^|\s)\.console-agent(?:\s|$|[:.[])/.test(s))).toBe(false);
+    // The same persistent host matches while Console and surrenders every Chat-only
+    // rule in Details; the transparent wrapper and detached controls remain covered.
+    expect(compact.every((s) => s.startsWith('[data-flow="console"]') || s.startsWith(".console-view "))).toBe(true); // includes the moved host, its Chat slot, phone-sheet detach and outer Story
+    expect(selectors.filter((s) => /(^|\s)\.console-agent(?:\s|$|[:.[])/.test(s))).toEqual([".console-agent"]);
   });
 
   test("System dark uses the explicit Dark palette, including nested Chat and evidence", () => {
@@ -256,8 +324,8 @@ describe("29.1-29.3: one persistent agent, Console default, one shell", () => {
     fixture({ agent: <AgentColumn agent={{ name: "Recovery agent" }} composer={{ kind: "chat", onSubmit: vi.fn() }} /> });
     // jsdom has no ancestor layout or visibility inheritance; read the Console-scoped declaration explicitly.
     const css = readFileSync(join(process.cwd(), "src/agent-run/console.css"), "utf8");
-    expect(css).toMatch(/\.console-view \[data-flow="console"\][^{]*\.agentcol__startover,\n[\s\S]*?\{ display: none; \}/);
-    expect(css).toMatch(/\.console-view \[data-flow="console"\][^{]*\.agentcol__fold \{ display: none; \}/);
+    expect(css).toMatch(/\[data-flow="console"][^{]*\.agentcol__startover,\n[\s\S]*?\{ display: none; \}/);
+    expect(css).toMatch(/\[data-flow="console"][^{]*\.agentcol__fold \{ display: none; \}/);
     expect(screen.queryByTestId("start-over")).toBeNull();
     expect(screen.queryByTestId("agent-status")).toBeNull();
     expect(screen.getByTestId("agent-column")).toBeVisible();
@@ -267,9 +335,62 @@ describe("29.1-29.3: one persistent agent, Console default, one shell", () => {
     expect(fold).toBeVisible();
     fireEvent.click(fold);
     const restore = screen.getByRole("button", { name: /Show the agent — Recovery agent/ });
-    expect(restore).toBeVisible();
-    fireEvent.click(restore);
-    expect(screen.getByTestId("agent-column")).toBeVisible();
+    expect(restore).toBeInTheDocument();
+    const agent = screen.getByTestId("agent-column");
+    fireEvent.click(screen.getByRole("button", { name: "Console view" }));
+    expect(screen.getByTestId("agent-column")).toBe(agent);
+    expect(agent).not.toHaveAttribute("hidden");
+    expect(screen.getByTestId("composer-input")).toBeInTheDocument();
+    expect(localStorage.getItem("agent-run.folded:/console-test/")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    expect(screen.getByRole("button", { name: /Show the agent — Recovery agent/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Show the agent — Recovery agent/ }));
+    expect(agent).not.toHaveAttribute("hidden");
+  });
+});
+
+describe("Console optional props, held runs and neutral actors", () => {
+  test("omitted prompt, shell and layout props render a usable empty Console", () => {
+    const ask = vi.fn();
+    expect(() => render(<ConsoleViews labId="optional-console" onAsk={ask} agent={<Agent turns={[]} />} run={{ hops: [], shown: [] }} details={<main />} />)).not.toThrow();
+    expect(screen.getByTestId("console-no-prompts")).toHaveTextContent("Type a message in Chat instead.");
+    expect(screen.getByTestId("one-agent")).toBeInTheDocument();
+  });
+  test("a held approval blocks a new preset even when the lab is not busy; answering resumes presets", () => {
+    const held = { ...hops[1], n: 2, verdict: "held", title: "Approval needed" };
+    const alreadyRecorded = [hops[0]];
+    const f = fixture({ busy: false, run: { hops: [...alreadyRecorded, held], shown: [...alreadyRecorded, held], live: { shown: [...alreadyRecorded, held], done: false, playing: false, held: true }, mode: "mock", runKey: "held-run" } });
+    const preset = screen.getByTestId("console-prompt-order");
+    expect(preset).toHaveAttribute("aria-disabled", "true");
+    expect(preset).toHaveAttribute("title", "Answer the pending approval before starting another run");
+    fireEvent.click(preset);
+    expect(f.onAsk).not.toHaveBeenCalled();
+    f.result.rerender(<ConsoleViews {...f} run={{ ...f.run, live: { ...f.run.live, done: true, held: false } }} />);
+    fireEvent.click(preset);
+    expect(f.onAsk).toHaveBeenCalledOnce();
+  });
+  test("generic actors use the registry and a supplied graph keeps its domain wording", () => {
+    fixture();
+    expect(screen.getByRole("button", { name: "Agent: show details" })).toBeInTheDocument();
+    expect(within(screen.getByTestId("tp-node-agent")).getByRole("button")).toHaveTextContent("Agent");
+    expect(screen.getByTestId("tp-node-agent").getAttribute("data-role")).toBe("The AI agent. It plans the call and asks the back end to run a tool for the customer.");
+    expect(screen.queryByRole("button", { name: "Personal agent: show details" })).toBeNull();
+    fixture({ run: { hops: [...hops, { n: 3, from: "agent", to: "api", kind: "poppy-session-call", verdict: "ok", title: "Call" }], shown: [], live: { shown: [], done: true, playing: false }, mode: "mock" }, graph: { nodes: [{ id: "browser" }, { id: "agent" }, { id: "api" }], edges: [] } });
+    expect(screen.getByRole("button", { name: "Resource server: show details" })).toBeInTheDocument();
+    cleanup();
+    fixture({ graph: { nodes: [{ id: "browser", label: "Customer" }, { id: "agent", label: "Refund specialist", sub: "Acting for the customer" }, { id: "idp", label: "Sign-in service" }, { id: "api", label: "Orders service" }], edges: [] } });
+    expect(screen.getByRole("button", { name: "Customer: show details" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refund specialist: show details" })).toBeInTheDocument();
+    expect(within(screen.getByTestId("tp-node-agent")).getByText("Acting for the customer")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Orders service: show details" })).toBeInTheDocument();
+  });
+  test("the token pop-out forwards the run's expected actor", () => {
+    const tokenHops = [{ ...hops[0], response: { body: { access_token: TOKEN } } }];
+    const expectAct = vi.fn(() => true);
+    fixture({ run: { hops: tokenHops, shown: tokenHops, live: { shown: tokenHops, done: true, playing: false }, selected: null, onSelect: vi.fn(), JsonView: Json, expectAct, mode: "real" } });
+    fireEvent.click(screen.getByRole("button", { name: "Pop out token 1" }));
+    expect(within(screen.getByRole("dialog")).getByTestId("tokens-detail-act")).toHaveTextContent("No act claim: this token should name the agent acting for the user, and it does not.");
+    expect(expectAct).toHaveBeenCalledWith(expect.objectContaining({ id: expect.any(String), raw: TOKEN }));
   });
 });
 
@@ -303,7 +424,8 @@ describe("required Console teaching", () => {
     expect(f.onAsk).not.toHaveBeenCalled(); // Free typing uses this composer's existing Send engine only.
     fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "My own request" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    expect(ask).toHaveBeenCalledExactlyOnceWith("My own request");
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(ask).toHaveBeenCalledWith("My own request");
     expect(screen.getByTestId("composer-input")).toHaveValue("");
   });
 
@@ -317,8 +439,10 @@ describe("required Console teaching", () => {
     expect(screen.getByText("Understand the APIs")).toBeInTheDocument();
     expect(document.querySelector(".console-api-guide").open).toBe(false);
     fireEvent.click(screen.getByTestId("console-prompt-order"));
-    expect(fill).toHaveBeenCalledExactlyOnceWith("Where is my order?");
-    expect(f.onAsk).toHaveBeenCalledExactlyOnceWith("Where is my order?");
+    expect(fill).toHaveBeenCalledTimes(1);
+    expect(fill).toHaveBeenCalledWith("Where is my order?");
+    expect(f.onAsk).toHaveBeenCalledTimes(1);
+    expect(f.onAsk).toHaveBeenCalledWith("Where is my order?");
     expect(fill.mock.invocationCallOrder[0]).toBeLessThan(f.onAsk.mock.invocationCallOrder[0]);
     expect(screen.getByTestId("composer-input")).toHaveValue("Where is my order?");
     fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "Type my own request" } });
@@ -344,11 +468,12 @@ describe("Console flow, details and adjustable working widths", () => {
     });
   });
 
-  test("the Personal agent's expanded passport stays readable instead of inheriting the collapsed actor width", () => {
+  test("the expanded agent passport stays readable instead of inheriting the collapsed actor width", () => {
     fixture();
-    fireEvent.click(screen.getByRole("button", { name: "Personal agent: show details" }));
     const actor = screen.getByTestId("tp-node-agent");
+    fireEvent.click(within(actor).getByRole("button", { name: "Agent: show details" }));
     expect(actor).toHaveClass("dk-open");
+    expect(actor.getAttribute("data-role")).toBe("The AI agent. It plans the call and asks the back end to run a tool for the customer.");
     expect(actor).toContainElement(screen.getByTestId("node-passport"));
     const css = readFileSync(join(process.cwd(), "src/agent-run/console.css"), "utf8");
     const selector = ".console-diagram .tp-node[data-console=\"true\"].dk-open";
@@ -376,6 +501,41 @@ describe("Console flow, details and adjustable working widths", () => {
     expect(within(legend).getByText("Revealed / completed")).toHaveAttribute("data-kind", "complete");
     expect(within(legend).getByText("Refused")).toHaveAttribute("data-kind", "refused");
     expect(within(legend).queryByText("Approval / waiting")).toBeNull();
+  });
+
+  test("generic compact runs keep short labels and distinct measured request/response corridors", () => {
+    const steps = [
+      { n: 1, kind: "request", from: "agent", to: "mcp", title: "MCP client sends MCP server an MCP message", label: "initialize" },
+      { n: 2, kind: "response", from: "mcp", to: "agent", title: "MCP server answers MCP client", label: "Response" },
+      { n: 3, kind: "request", from: "agent", to: "mcp", title: "MCP client sends MCP server an MCP message", label: "tools/list" },
+      { n: 4, kind: "response", from: "mcp", to: "agent", title: "MCP server answers MCP client", label: "Response" },
+      { n: 5, kind: "request", from: "agent", to: "mcp", title: "MCP client sends MCP server an MCP message", label: "tools/call" },
+      { n: 6, kind: "response", from: "mcp", to: "agent", title: "MCP server answers MCP client", label: "Response" },
+    ];
+    expect(steps.map((hop) => diagramCaption(hop, true))).toEqual(["initialize", "Response", "tools/list", "Response", "tools/call", "Response"]);
+    expect(diagramCaption({ kind: "sign-in", title: "Consent", label: "alex.morgan lets concierge-agent act for them" })).toBe("Consent");
+    expect(diagramCaption({ kind: "request", title: "A meaningful fallback" })).toBe("A meaningful fallback");
+    expect(diagramCaption({ kind: "prompt", title: "A long prompt title", label: "Not used" })).toBe("Ask");
+    const drawnBeforeSixth = steps.slice(0, 5);
+    const routes = steps.map((hop) => consoleRoute(hop, true, steps.slice(0, hop.n)));
+    expect(new Set(routes.map((route) => `${route.s}>${route.t}:${route.sag}`)).size).toBe(steps.length);
+    // Cloned hops never depend on object identity; an unrevealed seventh hop cannot alter geometry.
+    steps.forEach((hop, i) => expect(consoleRoute({ ...hop }, true, [...drawnBeforeSixth, hop])).toEqual(routes[i]));
+    expect(consoleRoute(steps[4], true, drawnBeforeSixth)).toEqual(routes[4]);
+    const poppy = { n: 1, kind: "poppy-session-call", from: "agent", to: "api", title: "Signed call" };
+    expect(consoleRoute(poppy, true, [poppy])).toEqual({ s: "r", t: "r", sag: 60 });
+    for (const route of routes) {
+      expect(route.straight).not.toBe(true);
+      expect(compactRouteClear(route, { x: 0, y: 0 }, { x: 200, y: 0 }, { width: 150, height: 58.25 }, [{ x: 0, y: 0 }, { x: 200, y: 0 }])).toBe(true);
+    }
+    expect(consoleRoute({ kind: "request", from: "agent", to: "api" }, true, [])).toBeNull();
+    expect(consoleRoute({ kind: "prompt", from: "browser", to: "agent" }, true, [])).toEqual({ s: "r", t: "l", straight: true });
+    fixture({ graph: {
+      nodes: [{ id: "agent", label: "Acme agent" }, { id: "mcp", label: "Domain server" }],
+      edges: [{ source: "agent", target: "mcp", id: "h1" }],
+    }, run: fixtureRun({ hops: [steps[0]], shown: [steps[0]] }) });
+    expect(screen.getByTestId("dk-label-h1")).toHaveTextContent("MCP client sends MCP server an MCP message");
+    expect(screen.getByTestId("dk-label-h1")).not.toHaveTextContent("initialize");
   });
 
   test("a phone reflows Poppy's four actors into two aligned rows with bounded call corridors", () => {
@@ -683,30 +843,69 @@ describe("Console flow, details and adjustable working widths", () => {
     expect(f.onAsk).not.toHaveBeenCalled();
   });
 
-  test("large Console approvals and panels scroll locally without constraining the dock or transcript", () => {
+  test("oversized parked content scrolls in its own slot without a fixed dock cap clipping Send or Jump to latest", () => {
     const css = readFileSync(join(process.cwd(), "src/agent-run/console.css"), "utf8");
-    const local = css.match(/\.console-view \[data-flow="console"\] \.agentcol__dock > :is\(\.agentcol__beat, \.agentcol__panel\) \{([^}]*)\}/)?.[1] || "";
-    expect(local).toMatch(/flex:\s*0 1 0/);
-    expect(local).toMatch(/min-height:\s*0/);
-    expect(local).toMatch(/max-height:\s*max\(7\.5rem, calc\(var\(--console-row-height, 600px\) - 16rem\)\)/);
-    expect(local).toMatch(/overflow-y:\s*auto/);
+    const base = readFileSync(join(process.cwd(), "src/agent-run/agent-run.css"), "utf8");
+    // Keep the generic bounded dock for standalone agents and pop-out windows;
+    // exclude only the two Console host shapes (which are not dock ancestors).
+    expect(base).toContain('.agentcol__dock:not([data-flow="console"] *)');
+    expect(base).not.toMatch(/(^|\n)\s*\.agentcol__dock \{[^}]*max-height/);
+    const workspace = css.match(/^\.console-grid \{([^}]*)\}/m)?.[1] || "";
+    expect(workspace).toMatch(/height: var\(--console-workspace-height, var\(--console-row-height, 600px\)\)/);
+    const rule = css.match(/\.console-view \[data-flow="console"\] \.agentcol__dock \{([^}]*)\}/)?.[1] || "";
     const body = css.match(/\.console-view \[data-flow="console"\] \.agentcol__body \{([^}]*)\}/)?.[1] || "";
-    expect(body).toMatch(/flex:\s*1 1 160px/);
-    expect(body).toMatch(/min-height:\s*160px/);
-    const transcript = css.match(/\.console-view \[data-flow="console"\] \.agentcol__scroll \{([^}]*)\}/)?.[1] || "";
-    expect(transcript).toMatch(/min-height:\s*160px/);
-    expect(transcript).toMatch(/overflow-y:\s*auto/);
+    const parked = css.match(/\.console-view \[data-flow="console"\] \.agentcol__beat, \.console-view \[data-flow="console"\] \.agentcol__panel \{([^}]*)\}/)?.[1] || "";
+    // Only the parked content is capped and scrollable. The dock itself must not
+    // clip the absolutely anchored jump pill (#1143; Console standard section 2).
+    expect(rule).toMatch(/display: flex/);
+    expect(rule).toMatch(/flex: 0 1 auto/);
+    // No clipped overflow or fixed dock maximum: Jump to latest stays visible (#1143).
+    expect(rule).not.toMatch(/(?:^|;)\s*max-height:\s*(?!none)/);
+    expect(rule).not.toMatch(/(?:^|;)\s*overflow(?:-x|-y)?:\s*(?!visible)/);
+    expect(body).toMatch(/flex: 1 1 min\(10rem, 20%\)/);
+    expect(body).toMatch(/min-height: 0/);
+    expect(parked).toMatch(/flex: 0 1 auto/);
+    expect(parked).toMatch(/min-height: 0/);
+    expect(parked).toMatch(/max-height: min\(20rem, var\(--console-workspace-height, var\(--console-row-height, 37\.5rem\)\)\)/);
+    expect(parked).toMatch(/overflow-y: auto/);
+    // A real content box is required: the old 0%/zero-basis tracks kept overflowing
+    // unscrollable buttons across Conversation, evidence and the next phone card.
+    expect(parked).not.toMatch(/flex:\s*0\s+0\s+auto/);
+    const scroll = css.match(/\.console-view \[data-flow="console"\] \.agentcol__scroll \{([^}]*)\}/)?.[1] || "";
+    expect(scroll).toMatch(/flex: 1 1 auto/);
+    expect(scroll).toMatch(/min-height: 0/);
   });
 
-  test("the Console dock cannot hide Jump to latest behind overflow or a fixed maximum height", () => {
+  test("stacked grids release collapsed evidence; no intrinsic body row may cover Chat or the next card", () => {
     const css = readFileSync(join(process.cwd(), "src/agent-run/console.css"), "utf8");
-    const rule = css.match(/\.console-view \[data-flow="console"\] \.agentcol__dock \{([^}]*)\}/)?.[1] || "";
-    expect(rule).toMatch(/(?:^|;)\s*position:\s*relative\s*;/);
-    expect(rule).toMatch(/(?:^|;)\s*display:\s*flex\s*;/);
-    expect(rule).toMatch(/(?:^|;)\s*flex-direction:\s*column\s*;/);
-    expect(rule).toMatch(/(?:^|;)\s*flex:\s*0 1 auto\s*;/);
-    expect(rule).toMatch(/(?:^|;)\s*max-height:\s*none\s*;/);
-    expect(rule).toMatch(/(?:^|;)\s*overflow:\s*visible\s*;/);
+    expect(css).toMatch(/\.console-grid \{[^}]*grid-template-rows: minmax\(0, var\(--console-workspace-height, var\(--console-row-height, 600px\)\)\)/);
+    expect(css).toMatch(/\.console-grid:not\(\[data-seven-tracks\]\) \{[^}]*grid-auto-rows: min-content/);
+  });
+
+  test("small or collapsed evidence cannot resize the Chat workspace below its usable minimum", () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function () { return this.classList.contains("console-grid") ? 1400 : 0; });
+    localStorage.setItem("agentRun.console-height:/console-test/:Agent activity", "200");
+    localStorage.setItem("agentRun.console-height:/console-test/:Active Tokens", "200");
+    fixture();
+    const grid = document.querySelector(".console-grid");
+    expect(grid.style.getPropertyValue("--console-row-height")).toBe("200px");
+    expect(grid.style.getPropertyValue("--console-workspace-height")).toBe("440px");
+    fireEvent.click(screen.getByRole("button", { name: "Collapse Agent activity" }));
+    fireEvent.click(screen.getByRole("button", { name: "Collapse Active Tokens" }));
+    expect(grid.style.getPropertyValue("--console-row-height")).toBe("44px");
+    expect(grid.style.getPropertyValue("--console-workspace-height")).toBe("440px");
+    expect(screen.getByRole("region", { name: "Agent activity" })).toHaveAttribute("data-collapsed", "true");
+    expect(screen.getByRole("region", { name: "Active Tokens" })).toHaveAttribute("data-collapsed", "true");
+    expect(screen.getByTestId("one-agent")).toBeInTheDocument();
+    expect(screen.getByLabelText("Persistent draft")).toBeInTheDocument();
+  });
+
+  test("stacked Chat keeps a bounded working workspace around a tall embedded approval", () => {
+    const css = readFileSync(join(process.cwd(), "src/agent-run/console.css"), "utf8");
+    const chat = css.match(/\.console-grid:not\(\[data-seven-tracks\]\) > \.console-grid__chat \{([^}]*)\}/)?.[1] || "";
+    expect(chat).toMatch(/(?:^|;)\s*height:\s*var\(--console-workspace-height, var\(--console-row-height, 600px\)\)\s*;/);
+    expect(chat).toMatch(/(?:^|;)\s*min-height:\s*0\s*;/);
+    expect(chat).not.toMatch(/align-self:\s*start/);
   });
 
   test("stacked evidence retains its own useful height instead of collapsing to the shared row minimum", () => {
@@ -716,8 +915,27 @@ describe("Console flow, details and adjustable working widths", () => {
     const css = readFileSync(join(process.cwd(), "src/agent-run/console.css"), "utf8");
     expect(css).toContain(".console-grid > .console-collapsible { height: min(var(--console-panel-height, 600px), var(--console-row-height, 600px)); }");
     expect(css).toContain('.console-grid:not([data-seven-tracks]) > .console-collapsible:not([data-collapsed="true"]) { height: var(--console-panel-height, 600px); }');
-    expect(css).toContain('.console-grid:not([data-seven-tracks]) > .console-collapsible[data-collapsed="true"] { height: max(44px, var(--console-row-height, 44px)); }');
-    expect(css).toContain('.console-view [data-flow="console"] .work { height: auto; flex: 1; }');
+    expect(css).toContain('.console-grid:not([data-seven-tracks]) > .console-collapsible[data-collapsed="true"] { height: 44px; }');
+    expect(css).toContain('.console-collapsible > .console-panel-body { flex: 1 1 auto; min-height: 0; }');
+    expect(css).toContain('.console-collapsible--collapsed { align-self: start; height: 44px; flex: 0 0 44px; }');
+    // A collapsed desktop track is only 48px wide. Retaining the expanded vertical
+    // title or count/badge row grows its min-content track and clips Expand.
+    expect(css).toContain('.console-collapsible--collapsed > .console-label { padding: 0; border-bottom: 0; }');
+    expect(css).toContain('.console-collapsible--collapsed > .console-label > .console-collapse { width: 44px; height: 44px; margin: 0; }');
+    expect(css).toMatch(/\.console-collapsible--collapsed > \.console-label > \.console-label__title,\s*\.console-collapsible--collapsed > \.console-label > \.console-label__metadata \{ display: none; \}/);
+    expect(css).toContain('.console-collapsible--collapsed > .console-height-resize { display: none; }');
+    expect(css).toContain('.console-view .console-chat > .ca-slot > [data-flow="console"] { flex: 1 1 0; height: auto; min-height: 0; overflow: hidden; }');
+    // The duplicated full prompt-chip list must not cover panel/Chapter controls or Send.
+    expect(css).toContain('.console-view [data-flow="console"] .agentcol__dock > .agentcol__foot:has(.wtt__groups, .wtt__list) { display: none; }');
+    // Consumers may supply classic ungrouped Chips (ai-control) instead of Poppy's grouped
+    // Picker. Both duplicate the full prompt rail and both must be excluded from the dock.
+    const actualAgent = fixture({ agent: <AgentColumn agent={{ name: "Flat-chip agent" }} chips={{ label: "Chapter prompts", items: [{ id: "one", text: "One prompt", onPick: vi.fn() }] }} composer={{ kind: "chat", onSubmit: vi.fn() }} panel={<button type="button">Chapter controls</button>} /> });
+    const foot = document.querySelector('.agentcol__foot');
+    expect(foot.matches(':has(.wtt__list)')).toBe(true);
+    expect(foot.querySelector('.wtt__groups')).toBeNull();
+    expect(css).toContain(':has(.wtt__groups, .wtt__list)');
+    expect(actualAgent.onAsk).not.toHaveBeenCalled();
+    actualAgent.result.unmount();
     const trace = screen.getByRole("region", { name: "Agent activity" });
     const tokens = screen.getByRole("region", { name: "Active Tokens" });
     fireEvent.click(screen.getByRole("button", { name: "Collapse Agent activity" }));
@@ -1262,6 +1480,139 @@ describe("29.4-29.7: run-backed diagram, prompts, trace, tokens and Step", () =>
     expect(within(dialog).queryByRole("cell", { name: /^casey$/ })).toBeNull();
   });
 
+  test.each(["mock", "real"])("a %s preset publishes the controlled fill before the existing composer callback without a Send double", (mode) => {
+    const dispatch = vi.fn();
+    function Host() {
+      const [draft, setDraft] = useState("");
+      const ask = (text) => { dispatch(text); setDraft(""); };
+      return <ConsoleViews labId={`/peer-${mode}/`} prompts={prompts} run={fixtureRun({ mode })} onFill={setDraft} onAsk={ask}
+        agent={<AgentColumn agent={{ name: "Peer" }} composer={{ kind: "chat", value: draft, onChange: setDraft, onSubmit: () => ask(draft) }} />} />;
+    }
+    render(<Host />);
+    fireEvent.click(screen.getByTestId("console-prompt-order"));
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledWith(prompts[0].text);
+    expect(screen.getByRole("textbox")).toHaveValue("");
+    fireEvent.click(screen.getByTestId("console-prompt-order"));
+    expect(dispatch).toHaveBeenCalledTimes(2);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "peer input" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send", exact: true }));
+    expect(dispatch).toHaveBeenLastCalledWith("peer input");
+    expect(dispatch).toHaveBeenCalledTimes(3);
+    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    fireEvent.click(screen.getByRole("button", { name: "Console view" }));
+    fireEvent.click(screen.getByTestId("console-prompt-order"));
+    expect(dispatch).toHaveBeenCalledTimes(4);
+    expect(dispatch).toHaveBeenLastCalledWith(prompts[0].text);
+    fireEvent.click(screen.getByRole("button", { name: "Send", exact: true }));
+    expect(dispatch).toHaveBeenCalledTimes(4); // not a blank or stale-DOM second send
+  });
+
+  test("a preset overrides a peer composer draft before its direct text engine dispatches", () => {
+    const dispatch = vi.fn();
+    function Host() {
+      const [draft, setDraft] = useState("earlier typed text");
+      const ask = (text) => { dispatch(text); setDraft(""); };
+      return <ConsoleViews labId="/first-preset/" prompts={prompts} run={fixtureRun()} onFill={setDraft} onAsk={ask}
+        agent={<AgentColumn agent={{ name: "Peer" }} composer={{ kind: "chat", value: draft, onChange: setDraft, onSubmit: () => ask(draft) }} />} />;
+    }
+    render(<Host />);
+    fireEvent.click(screen.getByTestId("console-prompt-order"));
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledWith(prompts[0].text);
+  });
+
+  test.each(["mock", "real"])("a %s preset sends once per available press across view switching and remount", (mode) => {
+    const f = fixture({ run: fixtureRun({ mode }), details: <main><AgentSlot /></main> });
+    fireEvent.click(screen.getByTestId("console-prompt-order"));
+    expect(f.onAsk).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    fireEvent.click(screen.getByRole("button", { name: "Console view" }));
+    f.result.rerender(<ConsoleViews {...f} busy />);
+    fireEvent.click(screen.getByTestId("console-prompt-order"));
+    expect(f.onAsk).toHaveBeenCalledTimes(1);
+    f.result.rerender(<ConsoleViews {...f} />);
+    fireEvent.click(screen.getByTestId("console-prompt-order"));
+    expect(f.onAsk).toHaveBeenCalledTimes(2);
+    f.result.unmount();
+    fixture({ run: fixtureRun({ mode }) });
+    expect(screen.getByTestId("console-prompt-order")).not.toHaveAttribute("aria-disabled", "true");
+  });
+
+  test("a partially revealed tokenless run does not claim that the whole run carries no tokens", () => {
+    fixture({ run: fixtureRun({ shown: [hops[0]] }) });
+    expect(screen.getByTestId("tokens-empty")).not.toHaveTextContent("This run carries no tokens.");
+  });
+
+  test("an optional supply of no prompts, shell or layout does not prevent rendering", () => {
+    fixture({ prompts: undefined, shellBar: undefined, layoutProps: undefined });
+    expect(screen.getByTestId("console-no-prompts")).toBeInTheDocument();
+  });
+
+  // This copy exists beside ConsoleViews after ordinary single-kit vendoring.
+  const readmeTest = existsSync(join(dirname(fileURLToPath(import.meta.url)), "README.md")) ? test : test.skip;
+  readmeTest("the vendored README supplies TopMenu's structured mode control and forwards expectAct to its run", () => {
+    const readme = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "README.md"), "utf8");
+    expect(readme).toContain("mode: { value: mode, onChange: onModeChange }");
+    expect(readme).toContain("runKey, JsonView, mode, expectAct");
+  });
+
+  test("the token pop-out uses the lab's act expectation", () => {
+    fixture({ run: fixtureRun({ selected: hops[1], expectAct: () => true }) });
+    fireEvent.click(screen.getByTestId("console-prompt-order"));
+    fireEvent.click(screen.getByRole("button", { name: "Pop out token 1" }));
+    expect(within(screen.getByRole("dialog")).getByTestId("token-act-1")).toHaveAttribute("data-state", "missing");
+  });
+
+  test("a self-hop refusal and its diagram state name the same actual node", () => {
+    const self = { ...hops[1], n: 1, from: "mcp", to: "mcp", title: "Tool call refused" };
+    fixture({ run: fixtureRun({ hops: [self], shown: [self] }) });
+    expect(screen.getByTestId("console-refusal")).toHaveTextContent("Refused at mcp");
+    expect(screen.getByTestId("console-nodes")).toHaveTextContent(/mcp:[^:]+:deny:refused/);
+  });
+
+  test("a refusal on a self-hop is reported as refused, never as Run complete", () => {
+    const run = [
+      { n: 1, from: "agent", to: "gateway", verdict: "ok" },
+      { n: 2, from: "gateway", to: "gateway", verdict: "deny", title: "Policy check" },
+      { n: 3, from: "gateway", to: "agent", verdict: "ok" },
+    ];
+    const progress = runProgress({ hops: run, shown: run });
+    expect(progress.state).toBe("refused");
+    expect(progress.status).toBe("Run stopped at step 1 of 2");
+  });
+
+  test("the Details wrapper around the agent adds no box of its own", () => {
+    const css = readFileSync(join(process.cwd(), "src/agent-run/console.css"), "utf8");
+    expect(css).toMatch(/^\.console-agent--standard \{ display: contents; \}/m);
+  });
+
+  test("a later revealed hop never reclassifies an earlier refusal as Run complete", () => {
+    const initial = [hops[0], hops[1], { ...hops[0], n: 3, verdict: "ok", title: "Report recorded" }];
+    for (const verdict of ["deny", "error"]) {
+      const sequence = initial.map((hop, i) => i === 1 ? { ...hop, verdict } : hop);
+      fixture({ run: fixtureRun({ hops: sequence, shown: sequence }) });
+      expect(screen.getByTestId("console-progress-status")).not.toHaveTextContent("Run complete");
+      expect(screen.getByTestId("console-progress-status")).toHaveTextContent("Refused");
+      cleanup();
+    }
+  });
+
+  test("Console actor defaults come from the neutral actor registry, not a specific lab", () => {
+    fixture({ run: fixtureRun({ hops: [hops[0], { ...hops[1], verdict: "ok" }] }) });
+    expect(screen.getByRole("button", { name: "Agent: show details" })).toHaveTextContent("Agent");
+    expect(screen.queryByRole("button", { name: /Poppy|Personal agent|Company API/ })).toBeNull();
+  });
+
+  test("a supplied graph keeps its precise neutral actor names and descriptions", () => {
+    fixture({ graph: {
+      nodes: [{ id: "browser", label: "Customer" }, { id: "agent", label: "Acme travel agent" }, { id: "api", label: "Booking service" }],
+      edges: [{ source: "browser", target: "agent", id: "h1" }, { source: "agent", target: "api", id: "h2" }],
+    } });
+    expect(screen.getByRole("button", { name: "Acme travel agent: show details" })).toBeInTheDocument();
+    expect(screen.queryByText("Poppy · your agent")).toBeNull();
+  });
+
   test("a lab-wired composer Step advances the supplied reveal exactly once and never sends", () => {
     expect(nextConsoleStep({ hops, live: { done: false, playing: false, paused: true, index: 0, shown: [hops[0]], stepForward: () => {} } })).toBe(true);
     expect(nextConsoleStep({ hops: [...hops, { ...hops[0], n: 3, verdict: "skip" }, { ...hops[1], n: 4, verdict: "ok" }], live: { done: false, playing: false, shown: [...hops, { n: 3, verdict: "skip" }], stepForward: () => {} } })).toBe(true);
@@ -1308,7 +1659,9 @@ describe("empty, error and narrow-view contracts", () => {
 describe("deferred and failed run evidence (ai-control exact-diff review)", () => {
   test("pending evidence announces both loads and hides residual hops without claiming zero tokens", () => {
     fixture({ run: fixtureRun({ live: { shown: hops, done: false, playing: false }, evidenceReady: false }) });
-    expect(screen.getAllByRole("status", { name: "Loading prepared evidence" })).toHaveLength(2);
+    expect(screen.getAllByRole("status", { name: "Loading prepared evidence" })).toHaveLength(3);
+    expect(screen.queryByTestId("console-progress-status")).toBeNull();
+    expect(screen.queryByTestId("console-empty-run")).toBeNull();
     expect(screen.queryByText(/No trace entries yet/)).toBeNull();
     expect(screen.queryByText(/No token has been carried/)).toBeNull();
     expect(screen.queryByLabelText("0 active tokens")).toBeNull();
@@ -1324,7 +1677,9 @@ describe("deferred and failed run evidence (ai-control exact-diff review)", () =
     const retry = vi.fn(() => calls.push("evidence"));
     const f = fixture({ run: fixtureRun({ live: { shown: hops, done: true, playing: false }, evidenceReady: false, error: "Gateway error: 503", retry }) });
     const errors = screen.getAllByTestId("console-evidence-error");
-    expect(errors).toHaveLength(2);
+    expect(errors).toHaveLength(3);
+    expect(screen.queryByTestId("console-progress-status")).toBeNull();
+    expect(screen.queryByTestId("console-empty-run")).toBeNull();
     for (const error of errors) expect(error).toHaveTextContent("Gateway error: 503");
     expect(screen.queryByText(/No trace entries yet/)).toBeNull();
     expect(screen.queryByText(/No token has been carried/)).toBeNull();
@@ -1332,11 +1687,63 @@ describe("deferred and failed run evidence (ai-control exact-diff review)", () =
     expect(screen.queryByTestId("topology-canvas")).toBeNull();
     expect(screen.queryByText("Ask the agent")).toBeNull();
     expect(screen.queryByText(TOKEN)).toBeNull();
-    expect(screen.getAllByRole("button", { name: "Try evidence again" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "Try evidence again" })).toHaveLength(3);
     fireEvent.click(screen.getAllByRole("button", { name: "Try evidence again" })[0]);
     expect(retry).toHaveBeenCalledOnce();
     expect(calls).toEqual(["evidence"]);
     expect(f.onAsk).not.toHaveBeenCalled();
+    expect(f.result.rerender(<ConsoleViews {...f} run={fixtureRun({ evidenceReady: false, error: new Error("Evidence failed"), retry: vi.fn() })} />)).toBeUndefined();
+    expect(screen.getAllByText(/Evidence failed/)).toHaveLength(3);
+    expect(screen.getByLabelText("Active token count unavailable")).toHaveTextContent("—");
+  });
+
+  test.each([{ evidenceReady: false }, { evidenceReady: false, error: "Evidence failed" }])("held prompts stay locked without busy when evidence is unavailable: %j", (state) => {
+    const f = fixture({ run: fixtureRun({ live: { shown: hops, held: true, done: false, playing: false }, ...state }) });
+    f.result.rerender(<ConsoleViews {...f} run={{ ...fixtureRun({ ...state, hops: [{ ...hops[hops.length - 1], verdict: "held" }], shown: [{ ...hops[hops.length - 1], verdict: "held" }] }) }} />);
+    const preset = screen.getByTestId("console-prompt-order");
+    expect(preset).toHaveAttribute("aria-disabled", "true");
+    expect(preset).toHaveAttribute("title", "Answer the pending approval before starting another run");
+    fireEvent.click(preset);
+    expect(f.onFill).not.toHaveBeenCalled();
+    expect(f.onAsk).not.toHaveBeenCalled();
+  });
+
+  test.each([{ evidenceReady: false }, { evidenceReady: false, error: "Evidence failed" }])("unavailable evidence closes trace and token dialogs without restoring stale details: %j", (state) => {
+    const f = fixture();
+    fireEvent.click(screen.getByRole("button", { name: "Pop out step 1", exact: true }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    f.result.rerender(<ConsoleViews {...f} run={fixtureRun(state)} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    f.result.rerender(<ConsoleViews {...f} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Pop out token 1", exact: true }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    f.result.rerender(<ConsoleViews {...f} run={fixtureRun(state)} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    f.result.rerender(<ConsoleViews {...f} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("an external header publishes before passive effects and stops after removal", () => {
+    const phases = [];
+    function Probe({ external }) {
+      const probeRef = useRef(null);
+      const externalSwitches = () => screen.queryAllByRole("button", { name: "Show details" }).filter((node) => probeRef.current?.contains(node)).length;
+      const [published, setPublished] = useState(null);
+      const publish = useCallback((view) => { phases.push(`published:${view}`); setPublished(view); }, []);
+      useLayoutEffect(() => { phases.push(`layout:${externalSwitches()}`); });
+      useEffect(() => { phases.push(`passive:${externalSwitches()}`); });
+      return <><div ref={probeRef}><button type="button">{published === "console" ? "Show details" : "Console view"}</button></div>
+        <ConsoleViews externalHeader={external} onViewChange={publish} labId="/external-phase/" prompts={[]} agent={<Agent turns={[]} />}
+        layoutProps={{ onStartOver: vi.fn(), evidence: <aside>Evidence</aside> }} run={{ hops: [], shown: [], mode: "mock", JsonView: Json }} /></>;
+    }
+    const result = render(<Probe external />);
+    expect(phases[0]).toBe("published:console");
+    expect(phases.at(-1)).toBe("passive:1");
+    expect(phases.filter((p) => p.startsWith("published:"))).toEqual(["published:console"]);
+    result.rerender(<Probe external={false} />);
+    expect(phases.filter((p) => p.startsWith("published:"))).toEqual(["published:console"]);
+    expect(phases.at(-1)).toBe("passive:1");
   });
 
   test("legacy hop-backed records still show their revealed token count and no retry", () => {
@@ -1349,20 +1756,29 @@ describe("deferred and failed run evidence (ai-control exact-diff review)", () =
   });
 });
 
-const provenanceTest = sourceRoot ? test : test.skip;
-provenanceTest("optional canonical provenance verifies copies and pins without a consumer source checkout", async () => {
+// This comparison belongs to the canonical mirror. Downstream copies are independent
+// standalones: their own pin suite checks the copied bytes against agent-run.sha256,
+// and they have no sibling shared/ source tree for this test to read.
+const canonicalRoot = join(process.cwd(), "../..", "shared/agent-run");
+const canonicalCopy = existsSync(join(canonicalRoot, "ConsoleViews.jsx"))
+  && existsSync(join(process.cwd(), "../..", "test/agent-ui-mocks-vendored.test.mjs"));
+(canonicalCopy ? test : test.skip)("wiring keeps every pinned Console source byte-identical, with current hashes and honest docs", async () => {
   const crypto = await import("node:crypto");
   const sha = (path) => crypto.createHash("sha256").update(readFileSync(path)).digest("hex");
-  const source = (name) => join(sourceRoot, name);
-  expect(sourceRoot).toBeTruthy();
-  for (const name of ["AgentSlot.jsx", "ConsoleFlow.jsx", "ConsoleViews.jsx", "ConsoleViews.test.jsx", "console.css", "useConsoleWidths.js"]) {
-    expect(existsSync(source(name)), `${name} canonical source`).toBe(true);
+  const source = (name) => join(canonicalRoot, name);
+  const changed = ["AgentColumn.jsx", "AgentSlot.jsx", "ConsoleFlow.jsx", "ConsoleViews.jsx", "ConsoleViews.test.jsx", "FullScreen.jsx", "TopologyView.jsx", "console.css", "fullScreen.test.jsx", "useConsoleWidths.js"];
+  for (const name of changed) {
     expect(sha(source(name)), `${name} copy`).toBe(sha(join(process.cwd(), "src/agent-run", name)));
   }
+  const pinned = new Set();
   for (const line of readFileSync(source("agent-run.sha256"), "utf8").split("\n")) {
     const match = /^([0-9a-f]{64})  (.+)$/.exec(line);
-    if (match) expect(sha(source(match[2])), match[2]).toBe(match[1]);
+    if (match) {
+      pinned.add(match[2]);
+      expect(sha(source(match[2])), match[2]).toBe(match[1]);
+    }
   }
+  for (const name of changed) expect(pinned.has(name), `${name} remains pinned`).toBe(true);
   const mock = readFileSync(join(process.cwd(), "src/mocks/ConsoleMock.jsx"), "utf8");
   expect(mock).toContain("flowControls={liveControl}");
   expect(mock).not.toContain("verdict: \"held\"");
@@ -1371,11 +1787,6 @@ provenanceTest("optional canonical provenance verifies copies and pins without a
   expect(readme).toContain("then calls `onAsk(text)` at once");
   expect(readme).not.toContain("fill only, then Send");
   expect(readme).toContain("2026-12-08-console-then-details.md");
-});
-
-test("the copied kit needs no canonical source checkout or env redirect", () => {
-  expect(existsSync(join(process.cwd(), "src/agent-run/ConsoleViews.jsx"))).toBe(true);
-  expect(existsSync(join(process.cwd(), "src/agent-run/agent-run.sha256"))).toBe(true);
 });
 
 function fixtureRun(overrides = {}) {

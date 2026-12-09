@@ -412,6 +412,25 @@ describe('AI Control consumer application', () => {
     expect(document.body).not.toHaveTextContent(secretMarker);
   });
 
+  test('the external shell uses kit destination callbacks, not storage polling or DOM switches', async () => {
+    const calls = installFetch();
+    const query = vi.spyOn(document, 'querySelector');
+    const add = vi.spyOn(window, 'addEventListener');
+    render(<App />); await ready();
+    expect(document.querySelectorAll('[data-testid="shell-bar"]')).toHaveLength(1);
+    expect(add.mock.calls.some(([event, listener, options]) => event === 'click' && !options && String(listener).includes('JSON.parse(sessionStorage'))).toBe(false);
+    query.mockClear();
+    fireEvent.click(screen.getByTestId('extra-view-switch'));
+    expect(await screen.findByRole('heading', { name: 'One PingAir day: agent and evidence' })).toBeInTheDocument();
+    // Details keeps the Console switch, not the retired Show details control, including in the phone sheet.
+    expect(await screen.findByRole('button', { name: 'Console view', exact: true })).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('menu-button'));
+    expect(screen.getByTestId('extra-view-switch-sheet')).toHaveAccessibleName('Console view');
+    fireEvent.click(screen.getByTestId('menu-button'));
+    expect(query.mock.calls.some(([selector]) => selector === '[data-testid="extra-view-switch"]')).toBe(false);
+    expect(calls.filter((call) => /^\/api\/run\/c\d+$/.test(call.path))).toHaveLength(0);
+  });
+
   test('Console opens no consumer landing or Classic view, including retired URL and storage choices', async () => {
     sessionStorage.setItem('agentRun.console:ai-control', JSON.stringify('classic'));
     history.replaceState({}, '', '/?classic=1&full=1');
@@ -433,8 +452,9 @@ describe('AI Control consumer application', () => {
     expect(await screen.findByTestId('story-bar')).toBeInTheDocument();
     for (const button of screen.getAllByTestId('story-toggle-story')) expect(button).toHaveAttribute('aria-pressed', 'true');
     expect(errors).not.toHaveBeenCalled();
-    expect(screen.queryByTestId('console-view')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('story-toggle-demo'));
+    await waitFor(() => expect(screen.queryByTestId('console-view')).not.toBeInTheDocument());
+    // Details supplies its own embedded Demo | Story control after the kit switches destination.
+    fireEvent.click(within(screen.getByTestId('menu-sheet')).getByRole('button', { name: 'Demo', exact: true }));
     expect(await screen.findByTestId('console-view')).toBeInTheDocument();
     expect(errors).not.toHaveBeenCalled();
     expect(calls.filter((call) => /^\/api\/run\/c\d+$/.test(call.path))).toHaveLength(0);
@@ -829,18 +849,18 @@ describe('AI Control consumer application', () => {
     expect(await screen.findByTestId('turn-answer-text')).toHaveTextContent(RUN.text);
     await screen.findByTestId('ca-agent-slot');
     await waitFor(() => expect(globalThis.fetch.mock.calls.some(([url]) => String(url).split('?')[0] === '/api/run/run-1/evidence')).toBe(true));
-    expect(await screen.findAllByRole('status', { name: 'Loading prepared evidence' })).toHaveLength(2);
+    expect(await screen.findAllByRole('status', { name: 'Loading prepared evidence' })).toHaveLength(3);
     expect(screen.queryByTestId('tokens-empty')).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain('RAW_UPSTREAM_EVIDENCE_SECRET');
     expect(screen.queryByText('Serve booking')).not.toBeInTheDocument();
     await act(async () => release());
-    expect(await screen.findAllByTestId('console-evidence-error')).toHaveLength(2);
-    expect(screen.getAllByText(/Evidence service unavailable/)).toHaveLength(2);
+    expect(await screen.findAllByTestId('console-evidence-error')).toHaveLength(3);
+    expect(screen.getAllByText(/Evidence service unavailable/)).toHaveLength(3);
     expect(screen.queryByText('This run carries no tokens.')).not.toBeInTheDocument();
     expect(screen.queryByText('Serve booking')).not.toBeInTheDocument();
     evidencePhase = 'failed';
     fireEvent.click(screen.getAllByRole('button', { name: 'Try evidence again' })[0]);
-    expect(await screen.findAllByTestId('console-evidence-error')).toHaveLength(2);
+    expect(await screen.findAllByTestId('console-evidence-error')).toHaveLength(3);
     evidencePhase = 'recovered';
     fireEvent.click(screen.getAllByRole('button', { name: 'Try evidence again' })[0]);
     await waitFor(() => expect(globalThis.fetch.mock.calls.filter(([url]) => String(url).split('?')[0] === '/api/run/run-1/evidence')).toHaveLength(3));

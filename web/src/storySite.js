@@ -6,8 +6,9 @@ export const STORY_SITE = {
   },
 };
 
-// Published ConsoleViews deliberately leaves Story outside its two destinations. The pinned
-// Story host calls Console "site"; Details keeps its existing walking-surface name.
+// Published ConsoleViews deliberately leaves Story outside its two destinations. Its
+// external-header adapter supplies the destination state and the actual view-switch
+// callbacks; the pinned Story host still calls Console "site".
 export function ConsoleStoryApi({ view, setView, onAsk, story, busy }) {
   return {
     view,

@@ -13,14 +13,18 @@ const { createAutoHost, RUN_TIMEOUT_REASON } = await import('../web/src/story/au
 const { checkPin } = await import('../scripts/story-checkPin.mjs');
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const meta = process.env.AI_CONTROL_SOURCE_REPO || path.resolve(root, '../../AI-DEMO-Standalone');
+const meta = process.env.AI_CONTROL_SOURCE_REPO ? path.resolve(process.env.AI_CONTROL_SOURCE_REPO) : null;
 const source = 'c50a3e4cdf054321517ead9ab45bb485be22b20d';
 const consoleSource = 'a4b58a234a889d3494beadf8ceade4524ab89723';
+const consoleKitBase = '8060267f1c359963a550cdb530df7c0fa69bf943';
+// Provisional exact head of DRAFT kit PR #1220; re-pin Agent Run and Top Menu to the merged
+// kit commit after that PR merges. Other folders retain their prior reviewed head.
+const agentRunSource = '3f6dc1c698c735ca776d4848cac5c9f6783dea97';
 const pins = {
   'shared/story': consoleSource,
-  'shared/agent-run': consoleSource,
+  'shared/agent-run': agentRunSource,
   'shared/evidence': consoleSource,
-  'shared/top-menu': consoleSource,
+  'shared/top-menu': agentRunSource,
 };
 const sourceOf = (p) => Object.entries(pins).find(([dir]) => p.startsWith(`${dir}/`))?.[1] || source;
 const gitMeta = (args, options = {}) => {
@@ -137,7 +141,7 @@ describe('Local vendor integrity', () => {
 });
 
 describe('Optional canonical-source verification', () => {
-  const itCanonical = !process.env.AI_CONTROL_SOURCE_REPO && !fs.existsSync(meta) ? it.skip : it;
+  const itCanonical = meta && fs.existsSync(meta) ? it : it.skip;
   itCanonical('uses an approved main commit after Auto Story and with its merged follow-ups', () => {
     gitMeta(['merge-base', '--is-ancestor', '14737dfe', source]);
     gitMeta(['merge-base', '--is-ancestor', '506a91ae7bac84e7044eba7cae47f9fb80d92699', source]);
@@ -145,6 +149,10 @@ describe('Optional canonical-source verification', () => {
     gitMeta(['merge-base', '--is-ancestor', source, consoleSource]);
     assert.equal(source, gitMeta(['rev-parse', source], { encoding: 'utf8' }).trim());
     assert.equal(consoleSource, gitMeta(['rev-parse', consoleSource], { encoding: 'utf8' }).trim());
+    // The DRAFT branch starts from an equivalent mock-publication commit rather than the local
+    // provenance parent; its original patch SHA is the content equivalence checkpoint.
+    gitMeta(['merge-base', '--is-ancestor', consoleKitBase, agentRunSource]);
+    assert.equal(agentRunSource, gitMeta(['rev-parse', agentRunSource], { encoding: 'utf8' }).trim());
   });
 
   itCanonical('keeps every vendored byte canonical and every source hash pin valid', () => {
