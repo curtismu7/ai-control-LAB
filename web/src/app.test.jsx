@@ -4,6 +4,7 @@ import App from './App.jsx';
 import { ConsoleStoryApi } from './storySite.js';
 import { PROMPTS } from '../../server/src/chapters/prompts.js';
 import { mockChapter } from '../../server/src/chapters/mock.js';
+import { runGovernance } from './runGovernance.js';
 
 // jsdom cannot measure React Flow's SVG edges. Keep the real renderer, and expose
 // its current route props as non-rendering data for this App-level contract only.
@@ -183,7 +184,9 @@ describe('AI Control consumer application', () => {
     expect(calls.filter((c) => c.path === '/api/run/run-1/evidence')).toHaveLength(1); // redacted Console data, not a run
     fireEvent.click(screen.getByTestId('extra-view-switch'));
     expect(await screen.findByTestId('evidence-column')).toBeInTheDocument();
-    expect(document.querySelectorAll('.wtt__chip')).toHaveLength(14);
+    expect(document.querySelectorAll('.wtt__chip')).toHaveLength(0);
+    expect(screen.getByTestId('what-to-type').querySelectorAll('option')).toHaveLength(15);
+    expect(screen.getByTestId('what-to-type').querySelectorAll('optgroup')).toHaveLength(4);
     expect(document.querySelectorAll('.agentcol__dock')).toHaveLength(1);
     expect(screen.getByTestId('evidence-column').parentElement).toHaveClass('aic-evidence-host');
     expect(screen.getByTestId('evidence-column').parentElement.parentElement).toHaveAttribute('data-testid', 'agent-run');
@@ -223,7 +226,7 @@ describe('AI Control consumer application', () => {
     const graph = () => [...document.querySelectorAll('.console-diagram .tp-node[data-console="true"]')];
     const labels = () => graph().map((node) => node.textContent);
     expect(graph()).toHaveLength(6);
-    for (const label of ['PingAir passenger agent', 'AI Control gateway', 'MCP travel tools', 'Travel model', 'Travel approver']) {
+    for (const label of ['PingAir passenger agent', 'AI Control identity', 'AI Control gateway', 'MCP travel tools', 'Travel model', 'Travel approver']) {
       expect(labels().some((text) => text.includes(label))).toBe(true);
     }
     expect(document.querySelector('.console-diagram').textContent).not.toMatch(/\b(?:PERMIT|DENY|HOLD)\b/);
@@ -265,6 +268,74 @@ describe('AI Control consumer application', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show details' }));
     expect(screen.getByTestId('composer-input')).toHaveValue('typed but not sent');
     expect(screen.getAllByRole('button', { name: 'Step', exact: true })).toHaveLength(1);
+  });
+
+  test('C1 comparison has one MIXED outcome in chat, governance, Details and Sequence', async () => {
+    installFetch();
+    const compared = { ...mockChapter('c1', { door: 'all' }), id: 'run-c1-comparison' };
+    const upstream = globalThis.fetch.getMockImplementation();
+    globalThis.fetch.mockImplementation((url, init = {}) => String(url).split('?')[0] === '/api/run/c1'
+      ? Promise.resolve({ ok: true, status: 200, json: async () => compared }) : upstream(url, init));
+    render(<App />); await ready();
+    expect(screen.getByTestId('console-empty-run')).toBeInTheDocument();
+    await run();
+    expect(screen.getByTestId('console-turn-outcome')).toHaveTextContent('MIXED');
+    expect(screen.getByTestId('console-turn-governance')).toHaveTextContent(': MIXED');
+    expect(screen.getByTestId('console-turn-governance')).not.toHaveTextContent(/: (?:PERMIT|DENY)(?:\s|$|·)/);
+    expect(await screen.findByTestId('console-refusal')).toHaveTextContent('Refused');
+    expect(screen.getByTestId('console-view').querySelector('.console-diagram')).toHaveTextContent('Compare the three door policies');
+    fireEvent.click(screen.getByTestId('extra-view-switch'));
+    expect(await screen.findByTestId('verdict-banner')).toHaveTextContent('MIXED');
+    expect(screen.getByTestId('verdict-banner')).toHaveAttribute('data-verdict', 'none');
+    expect(screen.getByTestId('verdict-banner')).not.toHaveTextContent(/ALLOWED|REFUSED/);
+    fireEvent.click(screen.getByTestId('evtab-sequence'));
+    expect(await screen.findByTestId('sequence-view')).toHaveTextContent('Limited door refuses book-trip · denied');
+    expect(screen.getByTestId('sequence-view')).toHaveTextContent('Blocked door has no permit policy · denied');
+    expect(screen.getByTestId('sequence-view')).toHaveTextContent('Full door permits book-trip');
+  });
+
+  test('governance carries an explicit adapter ERROR after an earlier permitted hop', () => {
+    const run = { ...mockChapter('c3'), decision: { outcome: 'ERROR', text: 'The adapter failed.' } };
+    expect(runGovernance(run)).toMatchObject({ outcome: 'ERROR' });
+    expect(runGovernance(run).text).toContain(': ERROR');
+  });
+
+  test('Details picker fills the visible prompt and sends it once, without chips', async () => {
+    const calls = installFetch();
+    render(<App />); await ready();
+    fireEvent.click(screen.getByTestId('extra-view-switch'));
+    const select = await screen.findByTestId('wtt-select');
+    expect(select.querySelectorAll('option')).toHaveLength(15);
+    expect(select.querySelectorAll('optgroup')).toHaveLength(4);
+    expect(document.querySelectorAll('.wtt__chip')).toHaveLength(0);
+    expect(calls.filter((call) => /^\/api\/run\/c\d+$/.test(call.path))).toHaveLength(0);
+    fireEvent.change(select, { target: { value: 'c1' } });
+    expect(screen.getByTestId('composer-input')).toHaveValue(PROMPTS[0].text);
+    await waitFor(() => expect(calls.filter((call) => call.path === '/api/run/c1')).toHaveLength(1));
+    await waitFor(() => expect(screen.getByTestId('turn-answer-text')).toHaveTextContent(RUN.text));
+    expect(select).toHaveValue('');
+    expect(calls.filter((call) => /^\/api\/run\/c\d+$/.test(call.path))).toHaveLength(1);
+  });
+
+  test('Details Reset is the kit Start over path and clears conversation, draft and evidence', async () => {
+    const calls = installFetch();
+    window.confirm = vi.fn(() => true);
+    render(<App />); await ready();
+    fireEvent.click(screen.getByTestId('extra-view-switch'));
+    expect(await screen.findByTestId('evidence-column')).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId('wtt-select'), { target: { value: 'c1' } });
+    await screen.findByTestId('turn-answer');
+    expect(screen.getByTestId('evidence-column')).toHaveTextContent('run-1');
+    fireEvent.change(screen.getByTestId('composer-input'), { target: { value: 'An unsent draft.' } });
+    fireEvent.click(screen.getByTestId('reset'));
+    expect(await screen.findByTestId('evidence-starter')).toBeInTheDocument();
+    expect(screen.queryByTestId('turn-answer')).not.toBeInTheDocument();
+    expect(screen.getByTestId('composer-input')).toHaveValue('');
+    expect(calls.filter((call) => call.path === '/api/run/c1')).toHaveLength(1);
+    fireEvent.change(screen.getByTestId('composer-input'), { target: { value: 'Phone-sheet draft.' } });
+    fireEvent.click(screen.getByTestId('menu-button'));
+    fireEvent.click(screen.getByTestId('sheet-reset'));
+    expect(screen.getByTestId('composer-input')).toHaveValue('');
   });
 
   test('C1 door comparison, C6 guard and C7 detector settings send only their supported controls', async () => {
@@ -595,6 +666,22 @@ describe('AI Control consumer application', () => {
     expect(calls.filter((call) => /^\/api\/run\/c\d+$/.test(call.path))).toHaveLength(2); // one original run and the ordinary Mock rebuild only
   });
 
+  test('no-match and failed turns never fabricate an overall outcome or governance reply', async () => {
+    installFetch();
+    render(<App />); await ready();
+    await submit('<img src=x onerror=alert(1)>');
+    expect(screen.getByTestId('turn-answer-text')).toHaveTextContent('I will not improvise a privileged action.');
+    expect(screen.queryByTestId('console-turn-outcome')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('console-turn-governance')).not.toBeInTheDocument();
+    const upstream = globalThis.fetch.getMockImplementation();
+    globalThis.fetch.mockImplementation((url, init = {}) => String(url).split('?')[0] === '/api/run/c1'
+      ? Promise.resolve({ ok: false, status: 503, json: async () => ({ message: 'Synthetic setup failure.' }) }) : upstream(url, init));
+    await run();
+    expect(screen.getAllByTestId('turn-answer-text').at(-1)).toHaveTextContent('Synthetic setup failure.');
+    expect(screen.queryByTestId('console-turn-outcome')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('console-turn-governance')).not.toBeInTheDocument();
+  });
+
   test('C14 restoration updates only its linked turn, not another C14 conversation', async () => {
     installFetch({ multipleC14: true });
     const page = render(<App />); await ready();
@@ -627,8 +714,9 @@ describe('AI Control consumer application', () => {
     fireEvent.click(screen.getByTestId('extra-view-switch'));
     expect(screen.getByTestId('c14-approval')).toBeInTheDocument();
     expect(screen.getByTestId('evidence-column')).toHaveTextContent('run-c14');
-    // The pinned kit dock scrolls all fourteen chips while keeping the held-turn controls usable.
-    expect(document.querySelectorAll('.wtt__list .wtt__chip')).toHaveLength(14);
+    // Details shares the kit prompt drop-down, not a second set of fourteen chips.
+    expect(document.querySelectorAll('.wtt__chip')).toHaveLength(0);
+    expect(screen.getByTestId('wtt-select').querySelectorAll('option')).toHaveLength(15);
     expect(document.querySelectorAll('.agentcol__dock')).toHaveLength(1);
     fireEvent.click(screen.getByTestId('c14-approve'));
     expect(await screen.findByRole('button', { name: 'Retry approved action once' })).toBeInTheDocument();

@@ -12,4 +12,9 @@ test('C1 full serves, limited lists seven and refuses write, blocked refuses dis
   const blocked = mockChapter('c1', { door: 'blocked' });
   assert.equal(blocked.hops.find((h) => h.kind === 'policy-refusal').verdict, 'deny');
   assert.equal(blocked.hops.some((h) => h.kind === 'tool-dispatched'), false);
+  const compared = mockChapter('c1', { door: 'all' });
+  assert.equal(compared.decision.outcome, 'MIXED');
+  assert.match(compared.decision.text, /Full permits.*limited and blocked refuse/);
+  assert.equal(compared.hops.some((h) => h.verdict === 'ok'), true);
+  assert.equal(compared.hops.some((h) => h.verdict === 'deny'), true);
 });

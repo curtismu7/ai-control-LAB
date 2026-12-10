@@ -7,7 +7,7 @@ import { PING_AIR_GRAPH, reconcilePingAirActors } from './pingAirGraph.js';
 import useRevealedHops from './agent-run/useRevealedHops.js';
 import useChatResume from './agent-run/useChatResume.js';
 import { nowOf } from './agent-run/nowLine.js';
-import { governanceOf } from './agent-run/governance.js';
+import { runGovernance } from './runGovernance.js';
 import ModeModal from './mode-modal/ModeModal.jsx';
 import { applyFontSize } from './top-menu/TopMenu.jsx';
 import JsonPane from './components/JsonPane.jsx';
@@ -38,7 +38,7 @@ const CONSOLE_INTRO = {
     { label: 'Inspect the evidence', text: 'Open Agent activity, tokens or Show details for redacted requests, responses and the same run’s five Evidence views.' },
   ],
   apis: [
-    { term: 'Agent → control gateways', description: 'Chapter requests travel through the lab’s named MCP, identity, model-protection and deployment controls. Activity records only the protocol calls and decisions returned for this run.', example: 'Agent → Privilege MCP gateway → SearchIndexTool' },
+    { term: 'Agent → control gateways', description: 'Chapter requests travel through the lab’s named MCP, identity, model-protection and deployment controls. Activity records only the protocol calls and decisions returned for this run.', example: 'Agent → AI Control gateway → SearchIndexTool' },
     { term: 'Approval and redacted evidence', description: 'C14 pauses the tool call for Jordan Lee’s explicit approval or denial. The evidence API returns the recorded trace with credentials and Real token values redacted; decoding example claims is not signature verification.', example: 'POST /api/run/run-c14/approval → { decision: "approve" }' },
   ],
 };
@@ -63,9 +63,12 @@ function ControlledStoryToggle({ value, onChange }) {
   </div>;
 }
 
-function Agent({ prompts, ask, panel, ...props }) {
-  return <AgentColumn {...props} panel={panel} chips={{ label: 'What to type · one PingAir day', tryNext: false, items: prompts.map((p) => ({ id: p.id, text: p.text, title: `${p.id.toUpperCase()} ${p.title}`, onPick: () => ask(p.text, p) })) }} />;
-}
+const PROMPT_LABEL = 'Choose a chapter prompt';
+const promptGroups = (prompts) => Object.values(prompts.reduce((groups, prompt) => {
+  const group = prompt.category || 'Chapters';
+  (groups[group] ||= { label: group, items: [] }).items.push({ id: prompt.id, text: prompt.text, title: prompt.title });
+  return groups;
+}, {}));
 
 function ChapterSettings({ chapter, source, settings, onChange, onRerun, busy = false, guardOff = false }) {
   const [open, setOpen] = useState(false);
@@ -210,7 +213,7 @@ export default function App() {
       // Only safe run ids are saved. GET supplies actual recorded evidence; no held call ever automatically replays.
       setTurns((old) => old.map((turn) => {
         const link = links.find((item) => item.turnId === turn.id);
-        return link ? { ...turn, working: false, status: link.run.runWarning ? 'error' : 'done', text: link.run.runWarning ? `The chapter is incomplete: ${link.run.runWarning} Open Evidence to inspect the preserved earlier exchanges.` : link.run.text, outcome: link.run.decision?.outcome, steps: link.run.source === 'real' ? [] : link.run.hops, governance: governanceOf(link.run.hops) } : turn;
+        return link ? { ...turn, working: false, status: link.run.runWarning ? 'error' : 'done', text: link.run.runWarning ? `The chapter is incomplete: ${link.run.runWarning} Open Evidence to inspect the preserved earlier exchanges.` : link.run.text, outcome: link.run.decision?.outcome, steps: link.run.source === 'real' ? [] : link.run.hops, governance: runGovernance(link.run) } : turn;
       }));
       const latest = links.findLast((link) => link.run.id === run.id) || links.at(-1);
       if (latest) { setActiveRunId(latest.run.id); setCurrentChapter('c14'); }
@@ -273,7 +276,7 @@ export default function App() {
       setTurnRuns((old) => ({ ...old, [turnId]: result.id }));
       setActiveRunId(result.id);
       if (result.runWarning) setModeError(`The run is incomplete. ${result.runWarning} Earlier refusals remain visible in Evidence.`);
-      setTurns((old) => old.map((t) => t.id === turnId ? { ...t, working: false, status: result.runWarning ? 'error' : 'done', text: result.runWarning ? `The chapter is incomplete: ${result.runWarning} Open Evidence to inspect the preserved earlier exchanges.` : result.text, outcome: result.decision?.outcome, governance: governanceOf(result.hops), steps: result.source === 'real' ? [] : result.hops } : t));
+      setTurns((old) => old.map((t) => t.id === turnId ? { ...t, working: false, status: result.runWarning ? 'error' : 'done', text: result.runWarning ? `The chapter is incomplete: ${result.runWarning} Open Evidence to inspect the preserved earlier exchanges.` : result.text, outcome: result.decision?.outcome, governance: runGovernance(result), steps: result.source === 'real' ? [] : result.hops } : t));
     } catch (error) {
       if (generation.current !== localGeneration) return;
       setTurns((old) => old.map((t) => t.id === turnId ? { ...t, working: false, status: 'error', text: `The chapter could not run: ${error.message}` } : t));
@@ -284,7 +287,7 @@ export default function App() {
     setRuns((old) => ({ ...old, [run.id]: { ...run, ...(run.chapter === 'c14' && run.hold?.status && run.hold.status !== 'pending' ? { decisionResolved: true } : {}) } })); setActiveRunId(run.id); setSelected(null);
     setDecisionError('');
     if (run.runWarning) setModeError(`The run is incomplete. ${run.runWarning} Earlier refusals remain visible in Evidence.`);
-    if (linkedTurn) setTurns((old) => old.map((turn) => turn.id === linkedTurn ? { ...turn, working: false, status: run.runWarning ? 'error' : 'done', text: run.runWarning ? `The chapter is incomplete: ${run.runWarning} Open Evidence to inspect the preserved earlier exchanges.` : run.text, outcome: run.decision?.outcome, governance: governanceOf(run.hops), steps: run.source === 'real' ? [] : run.hops } : turn));
+    if (linkedTurn) setTurns((old) => old.map((turn) => turn.id === linkedTurn ? { ...turn, working: false, status: run.runWarning ? 'error' : 'done', text: run.runWarning ? `The chapter is incomplete: ${run.runWarning} Open Evidence to inspect the preserved earlier exchanges.` : run.text, outcome: run.decision?.outcome, governance: runGovernance(run), steps: run.source === 'real' ? [] : run.hops } : turn));
   }
   async function decideC14(decision) {
     if (busy || decisionInFlight.current || activeRun?.chapter !== 'c14' || !C14_ID.test(activeRun.id) || activeRun.hold?.status !== 'pending' || activeRun.source !== 'mock') return;
@@ -399,7 +402,9 @@ export default function App() {
     // by hop number; another turn's safe steps remain intact while a newer run is selected.
     const preparedSteps = run?.source === 'real' && run.id === activeRunId
       ? live.shown.map((hop) => detailEvidenceHops.find((prepared) => prepared.n === hop.n)).filter(Boolean) : null;
-    return { ...t, working: t.working || (turnRuns[t.id] === activeRunId && live.playing), ...(run?.source === 'real' ? { steps: preparedSteps || [] } : {}), ...(turnRuns[t.id] === activeRunId && activeRun?.chapter === 'c14' && (activeRun.hold?.status || decisionError || activeRun.hold?.refusals?.length) ? { extra: <C14Approval run={activeRun} busy={decisionBusy || busy || working} error={decisionError} onDecision={decideC14} onRetry={retryC14} /> } : {}) };
+    const outcome = consoleShell.view === 'console' && !t.working && t.outcome && <><p className="turn__gov" data-testid="console-turn-outcome"><span className="turn__gov-k">Outcome</span> {t.outcome}</p>{t.governance && <p className="turn__gov" data-testid="console-turn-governance"><span className="turn__gov-k">Governance</span> {t.governance.text}</p>}</>;
+    const approval = turnRuns[t.id] === activeRunId && activeRun?.chapter === 'c14' && (activeRun.hold?.status || decisionError || activeRun.hold?.refusals?.length) ? <C14Approval run={activeRun} busy={decisionBusy || busy || working} error={decisionError} onDecision={decideC14} onRetry={retryC14} /> : null;
+    return { ...t, working: t.working || (turnRuns[t.id] === activeRunId && live.playing), ...(run?.source === 'real' ? { steps: preparedSteps || [] } : {}), ...(outcome || approval ? { extra: <>{outcome}{approval}</> } : {}) };
   });
   const startOver = () => {
     if (visibleTurns.some((t) => t.working)) return;
@@ -431,14 +436,15 @@ export default function App() {
   const evidence = <div className="aic-evidence-host" ref={evidenceRef}><EvidenceColumn labId={LAB_ID} graph={displayEvidence.graph} starterCast={displayEvidence.graph.nodes} hops={detailEvidenceHops} shown={evidenceShown} selected={selected} onSelect={(n) => setSelected(n)} onCloseDetail={() => setSelected(null)} decision={busy ? null : activeRun?.decision} started={Boolean(activeRun)} working={working} JsonView={JsonPane} runKey={activeRunId || ''} onReplay={live.replay} onSkip={live.skip} saveTurns={turns.filter((t) => turnRuns[t.id] === activeRunId)} stale={!busy && turns.length > 0 && !activeRun ? 'empty' : false}
     count={detailEvidenceError ? 'evidence unavailable' : detailEvidencePending ? 'preparing redacted evidence' : undefined} viewContent={detailEvidenceStatus ? unavailableDetailViews : {}}
     lead={<div className="aic-evidence-lead">{activeRun && <p><strong>{activeRun.title}</strong> · {activeRun.control} · <span data-testid="active-run-id">Run {activeRun.id}</span></p>}{activeRun?.goDeeper && <a href={activeRun.goDeeper} target="_blank" rel="noreferrer">Go deeper: {chapter?.sourceLab || 'source lab'} ↗</a>}</div>}><SharedRunRecord evidence={runEvidence} source={mode} enabled={runRecordOn} /></EvidenceColumn></div>;
-  const agent = <Agent prompts={prompts} ask={ask} agent={{ initials: 'PA', name: 'Personal agent', actingFor: 'Alex Morgan' }} status={busy ? 'running' : activeRun?.decision?.outcome === 'DENY' ? 'refused' : 'ready'} now={nowOf(live)} turns={visibleTurns} live={live} scrollKey={turns.length}
-    chips={{ label: 'What to type · one PingAir day', tryNext: false, items: prompts.map((p) => ({ id: p.id, text: p.text, title: p.title, onPick: () => ask(p.text, p) })) }}
+  const agent = <AgentColumn prompts={prompts} ask={ask} agent={{ initials: 'PA', name: 'Personal agent', actingFor: 'Alex Morgan' }} status={busy ? 'running' : activeRun?.decision?.outcome === 'DENY' ? 'refused' : 'ready'} now={nowOf(live)} turns={visibleTurns} live={live} scrollKey={turns.length}
+    picker={{ label: PROMPT_LABEL, fillInput: true, groups: promptGroups(prompts) }}
     composer={{ kind: 'chat', value: draft, onChange: setDraft, onSubmit: submitDraft, running: working, history: usedPrompts, maxLength: 10240, placeholder: 'Choose a chapter prompt or ask your travel assistant…', step: { disabled: !nextConsoleStep({ hops: revealHops, live }), onStep: () => live.stepForward(), title: nextConsoleStep({ hops: revealHops, live }) ? 'Reveal one entry from the current run; sends nothing' : live.held ? 'Answer the current approval before revealing another entry' : 'Available while an existing run is paused with another entry to reveal' } }} panel={<ChapterSettings chapter={{ id: currentChapter, title: info?.realByChapter?.find((c) => c.id === currentChapter)?.title || 'MCP: allow all, allow some, block' }} source={mode} guardOff={currentChapter === 'c6' && activeRun?.chapter === 'c6' && turns.some((turn) => turnRuns[turn.id] === activeRunId && turn.ucId === 'c6' && turn.settings?.ai_guard === 'off' && turn.status === 'done' && activeRun?.hops?.some((hop) => hop.kind === 'guard-check' && hop.response?.body?.action === 'uninspected'))} settings={settings} onChange={setSettings} busy={busy} onRerun={() => { const p = prompts.find((item) => item.id === currentChapter); if (p) ask(p.text, p); }} />} />;
   const shellBar = { brand: { mark: 'PA', name: 'AI Control · PingAir', href: '#' }, mode: { value: mode || 'mock', onChange: chooseMode, realAvailable: info?.realAvailable === true, realHint }, demoStory: consoleView === 'details' && mode === 'mock' ? auto.demoStory : undefined, theme: { value: theme, onChange: setTheme }, fontSize: { value: fontSize, onChange: setFontSize }, onReset: () => window.confirm('Reset the lab? This clears the conversation and its shown evidence.'), version: `v${info?.version || '0.1.0'}` };
   return <>
     <ShellBar {...shellBar} extra={{ node: <>{consoleStoryToggle}{consoleShell.extra?.node}</>, sheet: <>{consoleStoryToggle}{consoleShell.extra?.sheet}</> }} />
     <ConsoleViews externalHeader onViewChange={onConsoleViewChange} labId={LAB_ID} user={USER} prompts={prompts} usedPrompts={usedPrompts} busy={working || !modeKnown} onFill={setDraft} onAsk={ask} agent={agent} graph={displayEvidence.graph} intro={CONSOLE_INTRO}
       shellBar={shellBar}
+      // TopMenu Reset emits the kit's lab:top-menu-reset event, which onStartOver clears.
       layoutProps={{ onStartOver: startOver, denyHeld: async () => false, heldAt: 'the configured AI Control product', evidence }}
       details={(slot) => <main className="page aic-work" id="main"><h1 className="sr-only">One PingAir day: agent and evidence</h1>{slot}</main>}
       run={{ id: activeRun?.id || null, hops: detailEvidenceHops, shown: evidenceShown, live, selected, onSelect: setSelected, mode: mode || 'mock', runKey: activeRunId || '', JsonView: JsonPane, evidenceReady: !activeRun || Boolean(runEvidence.data), error: runEvidence.error, retry: runEvidence.retry }}

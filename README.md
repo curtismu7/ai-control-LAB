@@ -4,7 +4,7 @@
 
 Layout forked from recognize-LAB. Local Docker standalone: AI Control features in one PingAir personal travel-assistant conversation. Fourteen named chapters, Mock-first and offline by default, with Sequence, Movie reel, Topology, Tokens and Flow views of the same synthetic run.
 
-**Status:** local build, not owner-verified in Real. `docs/ui-mock.html` is reference material, not the application.
+**Status:** local build, not owner-verified in Real. The retired static reference mock (`docs/index.html`, `docs/ui-mock.css`, `docs/shared-ui.css` and `docs/ui-mock.js`) was not referenced by the production application and has been removed. `web/src/standalone-ui.css` owns the runtime foundation.
 
 ## Run
 
@@ -38,7 +38,7 @@ The image runs as the non-root `node` user. Compose makes the filesystem read-on
 
 ## Interface and presentation
 
-The app opens on Agent Console: grouped preset prompts, the personal-agent Chat, run-reported Trace and redacted Active Tokens. Show details opens the same conversation with Sequence (default), Movie reel, Topology, Tokens and Flow; Run record is off until selected. There is no consumer landing or Classic view. C1 compares doors, C6 has the guard warning and C7 has Mock detector controls. The Reset button and `npm run reset` clear the displayed run; Presenter and Talk track controls are in the top menu.
+The app opens on Agent Console: grouped preset prompts, the personal-agent Chat, run-reported Trace and redacted Active Tokens. Show details opens the same conversation with Sequence (default), Movie reel, Topology, Tokens and Flow, plus the kit's single grouped prompt drop-down; a selection fills the composer and sends once. Run record is off until selected. C1 reports its three-door comparison as MIXED, with each door's permit/refusal evidence preserved. The top-menu Reset is the kit's Start over action on both destinations, including the phone sheet. There is no consumer landing or Classic view. C1 compares doors, C6 has the guard warning and C7 has Mock detector controls. The Reset button and `npm run reset` clear the displayed run; Presenter and Talk track controls are in the top menu.
 
 Story is generated from the lab's data and works only after `/api/info` confirms Mock. Play, Pause, Resume and manual takeover are supported; Story never replays a saved Real run. Optional `customer.config.json`, copied from `customer.config.example.json`, supplies only the allowed `{{cast.*}}` story names. The talk track is `docs/talk-track.md`; the Learning Hub pack is `content-pack.json` (`npm run content-pack` validates it).
 

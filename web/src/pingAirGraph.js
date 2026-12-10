@@ -3,7 +3,7 @@
 export const PING_AIR_GRAPH = {
   nodes: [
     { id: 'agent', label: 'PingAir passenger agent', sub: 'Requests travel help' },
-    { id: 'privilege', label: 'PingOne Privilege', sub: 'Agent identity & controls' },
+    { id: 'privilege', label: 'AI Control identity', sub: 'Agent identity & controls' },
     { id: 'gateway', label: 'AI Control gateway', sub: 'Routes permitted requests' },
     { id: 'mcp', label: 'MCP travel tools', sub: 'Travel operations' },
     { id: 'llm', label: 'Travel model', sub: 'Model boundary' },
