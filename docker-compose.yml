@@ -18,7 +18,18 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      # Optional: the public root certificate of the local Privilege console (C7 reads it).
+      - type: bind
+        source: ${PRIV_CONSOLE_CA_FILE:-/dev/null}
+        target: /app/console-ca.pem
+        read_only: true
+        bind:
+          create_host_path: false
+    extra_hosts:
+      # A console served on this Mac by the desktop app: map its host name from the container to the Mac.
+      - "${PRIV_CONSOLE_HOST:-console.invalid}:host-gateway"
     environment:
+      - NODE_EXTRA_CA_CERTS=${PRIV_CONSOLE_CA_FILE:+/app/console-ca.pem}
       - PORT=7854
       - PUBLISHED_PORT=${HOST_PORT:-7854}
       - BIND_ALL=1

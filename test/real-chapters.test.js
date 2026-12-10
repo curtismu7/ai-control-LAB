@@ -230,3 +230,16 @@ test('source line map used by the executable per-chapter deletion proof', async 
   const root = process.env.AIC_REAL_PROOF_DIR || await mkdtemp(join(tmpdir(), 'ai-control-real-branch-'));
   await mkdir(root, { recursive: true }); await writeFile(join(root, 'branches.json'), JSON.stringify({ chapters: DEFINITIONS.map((chapter) => chapter.id), source: new URL('../server/src/chapters/real.js', import.meta.url).pathname }, null, 2));
 });
+test('console reads name the key and never put its value in the URL; C7 shows which detectors are on', async () => {
+  const env = { ...baseEnv, MA_LLM_KEY: 'stub-ordinary-value', MA_LLM_KEY_GUARDED: 'stub-guarded-value' };
+  const reply = () => response({ Spec: { AIGuardConfig: { Enabled: true, Detectors: { injection: true, pii: false }, Webhook: { URL: 'http://localhost:1/inspect' } } } });
+  const seen = [];
+  for (const [id, settings, name] of [['c7', {}, 'lab-meridian-llm-guarded-key'], ['c6', { ai_guard: 'off' }, 'lab-meridian-llm-key']]) {
+    const { fetchImpl, calls } = recorder(reply);
+    const run = await realChapter(id, '', settings, { env, fetchImpl });
+    assert.ok(String(calls[0].url).endsWith(`/v1/agentaccesskeys/default/${name}`), String(calls[0].url));
+    seen.push(run.hops[0].response.body.AIGuardConfig);
+  }
+  assert.deepEqual(seen[0].Detectors, { injection: true, pii: false });
+  assert.equal(JSON.stringify(seen).includes('inspect'), false);
+});
