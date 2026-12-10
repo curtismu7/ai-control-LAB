@@ -1,5 +1,5 @@
 // Story overlay, toggle and bar (vitest + Testing Library + jsdom). Run where the folder is vendored (web/src/story/).
-import { render, screen, fireEvent, act, within } from "@testing-library/react";
+import { render, screen, fireEvent, act } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import StoryToggle, { readView, storyKey, useStoryView } from "./StoryToggle";
 import StoryBar from "./StoryBar";
@@ -1136,31 +1136,6 @@ describe("StoryToggle", () => {
     unmount(); render(<StoryToggle prefix="t" />);
     expect(screen.getByTestId("story-toggle-story")).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByTestId("story-toggle-demo")); expect(localStorage.getItem(storyKey("t"))).toBe("demo");
-  });
-
-  test("controlled value/onChange shares one useStoryView controller, including a phone-sheet copy", () => {
-    const seen = [];
-    const onView = (e) => seen.push(e.detail.on);
-    window.addEventListener("story:view", onView);
-    function SharedControls() {
-      const [view, choose] = useStoryView("shared-console");
-      return <><StoryToggle value={view} onChange={choose} /><div data-testid="sheet"><StoryToggle value={view} onChange={choose} /></div></>;
-    }
-    try {
-      render(<SharedControls />);
-      const groups = screen.getAllByRole("group", { name: "Demo or Story" });
-      expect(groups).toHaveLength(2);
-      expect(seen).toEqual([]); // no mount echo means no choose -> event -> choose recursion
-      fireEvent.click(within(groups[1]).getByRole("button", { name: "Story" }));
-      for (const group of screen.getAllByRole("group", { name: "Demo or Story" })) {
-        expect(within(group).getByRole("button", { name: "Story" })).toHaveAttribute("aria-pressed", "true");
-        expect(within(group).getByRole("button", { name: "Demo" })).toHaveAttribute("aria-pressed", "false");
-      }
-      expect(localStorage.getItem(storyKey("shared-console"))).toBe("story");
-      expect(seen).toEqual([true]);
-      fireEvent.click(screen.getAllByRole("button", { name: "Demo" })[0]);
-      expect(seen).toEqual([true, false]);
-    } finally { window.removeEventListener("story:view", onView); }
   });
 
   test("?story=1 turns Story on; per-lab prefixes do not share a choice", () => {

@@ -23,6 +23,19 @@ Element.prototype.scrollTo ||= (() => {});
 Element.prototype.scrollIntoView ||= (() => {});
 Element.prototype.animate ||= (() => ({ cancel() {}, finish() {} }));
 
+// jsdom 31 CSSStyleDeclaration wrappers use a proxy as their method receiver.
+// A pinned kit test wraps computed styles in its own Proxy, which makes an
+// ordinary forwarded method fail its brand check. Bind methods to the actual
+// declaration instance in this lab-owned test environment; no kit test changes.
+const computedStyle = window.getComputedStyle;
+window.getComputedStyle = function (...args) {
+  const style = computedStyle.apply(this, args);
+  for (const name of ['getPropertyValue', 'getPropertyPriority', 'item']) {
+    if (typeof style[name] === 'function') Object.defineProperty(style, name, { configurable: true, writable: true, value: style[name].bind(style) });
+  }
+  return style;
+};
+
 // JSDOM 31 canonicalizes CSS transforms. These pinned kit fixtures intentionally
 // read their authored transform text, so retain it in this test-only CSSOM adapter.
 const cssStyle = Object.getPrototypeOf(document.documentElement.style);

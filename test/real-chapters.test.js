@@ -40,7 +40,7 @@ function planFor(id) {
         { host: domains.gateway, path: '/lab-aicontrol-blocked/mcp', method: 'POST' },
       ],
       handler(req) { const body = JSON.parse(req.body); if (body.method === 'initialize' && req.path.includes('blocked')) return response({ jsonrpc: '2.0', id: body.id, error: { code: -32001, message: 'access denied: no policy' } }, 403); if (body.method === 'initialize') return response({ jsonrpc: '2.0', id: body.id, result: { protocolVersion: '2025-06-18' } }, 200, { 'mcp-session-id': 'server-side-session' }); if (body.method === 'notifications/initialized') return response(null, 204); if (body.method === 'tools/list') return response({ jsonrpc: '2.0', id: body.id, result: { tools: [{ name: 'book-trip' }, { name: 'list-flights' }] } }); return response({ jsonrpc: '2.0', id: body.id, ...(req.path.includes('limited') ? { error: { code: -32600, message: 'denied by policy: write not allowed' } } : { result: { booked: true } }) }, req.path.includes('limited') ? 400 : 200); },
-      verify(run) { assert.equal(run.hops.filter((hop) => hop.kind === 'policy-refusal').length, 1); assert.match(run.hops.find((hop) => hop.kind === 'policy-refusal').response.body.error.message, /denied by policy/); },
+      verify(run) { assert.equal(run.hops.filter((hop) => hop.kind === 'policy-refusal').length, 1); assert.match(run.hops.find((hop) => hop.kind === 'policy-refusal').response.body.error.message, /denied by policy/); assert.equal(run.decision.outcome, 'MIXED'); },
     };
     case 'c2': return {
       env: {}, expected: [{ host: domains.pf, path: '/issuer/as/token.oauth2', method: 'POST' }, { host: domains.gateway, path: '/lab-pftoken-full/mcp', method: 'POST' }, { host: domains.gateway, path: '/lab-pftoken-full/mcp', method: 'POST' }],
@@ -122,6 +122,21 @@ test('C1 single blocked door shows its observed policy refusal instead of a loca
   const plan = planFor('c1'); const { fetchImpl, calls } = recorder(plan.handler);
   const run = await realChapter('c1', '', { door: 'blocked' }, { env: baseEnv, fetchImpl });
   assert.equal(calls.length, 1); assert.equal(run.hops[0].response.status, 403); assert.equal(run.decision.outcome, 'DENY');
+});
+test('C1 successful discovery without a served write never fabricates MIXED', async () => {
+  const plan = planFor('c1');
+  const { fetchImpl } = recorder((req) => {
+    const body = JSON.parse(req.body);
+    return body.method === 'tools/list'
+      ? response({ jsonrpc: '2.0', id: body.id, result: { tools: [{ name: 'list-flights' }] } })
+      : plan.handler(req);
+  });
+  const run = await realChapter('c1', '', { door: 'all' }, { env: baseEnv, fetchImpl });
+  assert.equal(run.hops.some((hop) => hop.kind === 'tool-read' && hop.verdict === 'ok'), true);
+  assert.equal(run.hops.some((hop) => hop.kind === 'tool-dispatched' && hop.verdict === 'ok'), false);
+  assert.equal(run.hops.some((hop) => hop.verdict === 'deny'), true);
+  assert.equal(run.decision.outcome, 'DENY');
+  assertClean(run);
 });
 test('C2 fail-open is never reported as permit', async () => {
   const { fetchImpl } = recorder((req, n) => n === 1 ? response({ access_token: 'minted-token' }) : toolCall('unexpectedly served'));

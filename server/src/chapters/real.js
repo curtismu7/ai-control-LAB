@@ -169,7 +169,10 @@ async function runC1(chapter, prompt, settings, { env, fetchImpl, guard }) {
     const served = assertMcpResponse(writeResponse);
     hops.push(hop(hops.length + 1, refused ? 'policy-refusal' : 'tool-dispatched', `Try the discovered ${write} write on the ${variant} door`, 'gateway', 'mcp', writeResponse, refused ? 'deny' : served ? 'ok' : 'info', refused ? 'The actual JSON-RPC error says the gateway policy refused this operation.' : served ? 'The discovered tool answered with an MCP result.' : 'The response is recorded without an allow or policy refusal decision.'));
   }
-  return result(chapter, 'The actual MCP discovery and discovered-write responses are shown separately. An expected refusal must say it was policy enforcement.', hops, { outcome: hops.some((h) => h.verdict === 'deny') ? 'DENY' : 'PERMIT', text: 'Each live JSON-RPC error is preserved; an HTTP status alone is not attributed to a policy.' });
+  const comparedPermits = hops.some((hop) => hop.kind === 'tool-dispatched' && hop.verdict === 'ok');
+  const comparedRefusals = hops.some((hop) => hop.verdict === 'deny');
+  const outcome = comparedPermits && comparedRefusals && variants.length > 1 ? 'MIXED' : comparedRefusals ? 'DENY' : 'PERMIT';
+  return result(chapter, 'The actual MCP discovery and discovered-write responses are shown separately. An expected refusal must say it was policy enforcement.', hops, { outcome, text: outcome === 'MIXED' ? 'The doors returned different outcomes. Each live permit and policy refusal remains separately visible.' : 'Each live JSON-RPC error is preserved; an HTTP status alone is not attributed to a policy.' });
 }
 async function runC2(chapter, prompt, settings, { env, fetchImpl, guard }) {
   const minted = await mintToken({ url: base(take(env, 'PF_ISSUER'), '/as/token.oauth2'), door: take(env, 'DOOR_URL'), env, fetchImpl, guard });
