@@ -18,6 +18,8 @@ Copy source files and canonical `.sha256` pins unchanged. Keep the source commit
 
 `web/src/agent-run/`, `web/src/evidence/`, `web/src/top-menu/`, `web/src/diagram-kit/` and the strict Story files are byte-identical to the merged commit named above. Agent Run and Diagram Kit include the merged first-screen fitting and caption-placement follow-ups. ConsoleViews tests are vendored integrity sources, not lab acceptance proof. No vendored file is patched in this lab.
 
+**2026-12-10, agent-run only:** `web/src/agent-run/` was then re-copied whole from `f089fcdf46d99f46c1663691489d056917037bfe` (narrow default Console Chat column, #1261). This replaces the `70a1c899` copy for this folder only.
+
 **Re-vendor record:** Agent Run, Evidence, Top Menu and Diagram Kit were whole-folder copied from merged main commit `70a1c89957edba5e11177d419b8c7a73273ee83e`, with their canonical pins unchanged. Strict Story was copied from its canonical pin at that commit. Floating Dialog, Error Boundary, JSON, Run Observability and Gateway Trace retain the source commits recorded in this document; their local bytes were checked and required no update. Every `git init`–tracked lab-owned adapter and stylesheet remains outside kit-named directories. Any canonical follow-up bug must be reported and fixed upstream, not edited here. `App.jsx` imports the pinned `web/src/agent-run/ConsoleViews.jsx` and uses its existing `externalHeader`/`onViewChange` API to render one lab-owned ShellBar and retain kit-emitted destination callbacks for Story. `web/src/storySite.js` remains only the lab's browser-safe Story data and view adapter because published `ConsoleViews` deliberately does not own Story.
 
 ## Run evidence kits

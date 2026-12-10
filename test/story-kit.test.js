@@ -16,6 +16,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const meta = process.env.AI_CONTROL_SOURCE_REPO ? path.resolve(process.env.AI_CONTROL_SOURCE_REPO) : null;
 const source = '70a1c89957edba5e11177d419b8c7a73273ee83e';
 const pins = Object.fromEntries(['shared/story', 'shared/agent-run', 'shared/evidence', 'shared/top-menu', 'shared/diagram-kit'].map((kit) => [kit, source]));
+// agent-run alone moved on for the narrow default Console Chat column (AI-DEMO-Standalone #1261, 2026-12-10).
+pins['shared/agent-run'] = 'f089fcdf46d99f46c1663691489d056917037bfe';
 const sourceOf = (p) => Object.entries(pins).find(([dir]) => p.startsWith(`${dir}/`))?.[1] || source;
 const gitMeta = (args, options = {}) => {
   if (!meta) throw new Error('Set AI_CONTROL_SOURCE_REPO to a readable AI-DEMO-Standalone clone for canonical source verification.');
