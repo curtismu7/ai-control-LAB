@@ -26,6 +26,18 @@ test('health and the no-env default are Mock and offline', async () => {
   assert.equal(installNetguard().attempts().length, 0);
 });
 
+test('Real unlocks when at least one chapter is configured, as /api/mode already does', async () => {
+  const app = createApp({ env: { PGC_GW_URL: 'https://gateway.invalid', PGC_GW_KEY_LAB_AICONTROL_FULL: 'f', PGC_GW_KEY_LAB_AICONTROL_LIMITED: 'l', PGC_GW_KEY_LAB_AICONTROL_BLOCKED: 'b' } });
+  const own = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => own.once('listening', resolve));
+  try {
+    const { port } = own.address();
+    const data = await (await fetch(`http://127.0.0.1:${port}/api/info`, { headers: { Origin: `http://127.0.0.1:${port}` } })).json();
+    assert.equal(data.realAvailable, true);
+    assert.ok(data.realMissing.includes('PRL_LLM_VIRTUAL_KEY'));
+  } finally { own.close(); }
+});
+
 test('Host, JSON content type, same-origin writes and bounded workspaces are guarded', async () => {
   const app = await running();
   const badHost = await new Promise((resolve) => {

@@ -154,8 +154,14 @@ function installDelayedC14Mutation(kind, { failure = false } = {}) {
 }
 
 describe('AI Control consumer application', () => {
-  beforeEach(() => { window.sessionStorage.clear(); window.localStorage.clear(); });
-  afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+  // The kit types a picked preset into the box over about a second unless the visitor asks for reduced motion;
+  // these tests ask for it so a pick fills at once.
+  const matchMedia = window.matchMedia;
+  beforeEach(() => {
+    window.sessionStorage.clear(); window.localStorage.clear();
+    window.matchMedia = (query) => ({ ...matchMedia(query), matches: query === '(prefers-reduced-motion: reduce)' || matchMedia(query).matches });
+  });
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); window.matchMedia = matchMedia; });
 
   test('Console starts directly, groups all prompts and shares one run with Details and all five Evidence views', async () => {
     const calls = installFetch();
