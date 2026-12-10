@@ -13,7 +13,7 @@ const env = {
   WI_REAL_GATEWAY_URL: `https://${domains.gateway}`, WI_REAL_PF_URL: `https://${domains.pf}`, WI_REAL_CLIENT_ID: 'wi-client', WI_REAL_CLIENT_SECRET: 'wi-secret', WI_REAL_AGENT_APP: 'lab-pftoken-full',
   MA_LLM_URL: `https://${domains.model}/llm/anthropic`, MA_LLM_MODEL: 'meridian-pro', MA_LLM_KEY: 'lab-meridian-llm-key', MA_LLM_KEY_GUARDED: 'lab-meridian-llm-guarded-key',
   PRIV_LOG_CONSOLE_URL: `https://${domains.console}`, PRIV_LOG_CONSOLE_TENANT: 'acme', PRIV_EXPLORER_API_KEY: 'console-key', PRIV_EXPLORER_API_SECRET: 'console-secret',
-  PMA_LLM_GATEWAY_URL: `https://${domains.model}`, PMA_LLM_VIRTUAL_KEY: 'pma-secret', PMA_LLM_MODEL: 'meridian-pro', PMA_LLM_INSPECTOR_PATH: '/inspect',
+  PMA_LLM_GATEWAY_URL: `https://${domains.model}`, PMA_LLM_VIRTUAL_KEY: 'pma-secret', PMA_LLM_MODEL: 'meridian-pro',
   PRL_LLM_GATEWAY_URL: `https://${domains.model}`, PRL_LLM_VIRTUAL_KEY: 'prl-secret', PRL_LLM_MODEL: 'meridian-pro',
   PSC_LLM_GATEWAY_URL: `https://${domains.model}`, PSC_LLM_VIRTUAL_KEY: 'psc-secret', PSC_LLM_MODEL: 'meridian-pro',
   POLARIS_LLM_BASE_URL: `https://${domains.model}/v1`, POLARIS_LLM_VIRTUAL_KEY: 'polaris-secret', POLARIS_LLM_MODEL: 'anthropic.Polaris.Model.Smart.Medium',
