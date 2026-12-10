@@ -3,6 +3,7 @@ import ConsoleViews, { nextConsoleStep } from './agent-run/ConsoleViews.jsx';
 import AgentColumn from './agent-run/AgentColumn.jsx';
 import ShellBar from './top-menu/ShellBar.jsx';
 import EvidenceColumn from './agent-run/EvidenceColumn.jsx';
+import { PING_AIR_GRAPH, reconcilePingAirActors } from './pingAirGraph.js';
 import useRevealedHops from './agent-run/useRevealedHops.js';
 import useChatResume from './agent-run/useChatResume.js';
 import { nowOf } from './agent-run/nowLine.js';
@@ -13,7 +14,7 @@ import JsonPane from './components/JsonPane.jsx';
 import RunEvidence, { useRunEvidence } from './RunEvidence.jsx';
 import { request, post } from './api.js';
 import C14Approval from './C14Approval.jsx';
-import StoryToggle, { readView } from './story/StoryToggle.jsx';
+import { readView } from './story/StoryToggle.jsx';
 import useAutoStory from './story/useAutoStory.js';
 import { loadChat, saveChat } from './agent-run/chatResume.js';
 import { ConsoleStoryApi, STORY_SITE } from './storySite.js';
@@ -55,6 +56,13 @@ function c14History(retainedTurns, runIds) {
   const count = loadChat(LAB_ID).filter((turn) => turn.ucId === 'c14').length;
   return runIds.slice(-count).map((runId, index) => ({ runId, index }));
 }
+function ControlledStoryToggle({ value, onChange }) {
+  if (!onChange) return null;
+  return <div className="story-toggle" role="group" aria-label="Demo or Story" data-testid="story-toggle">
+    {[['demo', 'Demo'], ['story', 'Story']].map(([id, label]) => <button key={id} type="button" aria-pressed={value === id} data-testid={`story-toggle-${id}`} onClick={() => onChange(id)}>{label}</button>)}
+  </div>;
+}
+
 function Agent({ prompts, ask, panel, ...props }) {
   return <AgentColumn {...props} panel={panel} chips={{ label: 'What to type · one PingAir day', tryNext: false, items: prompts.map((p) => ({ id: p.id, text: p.text, title: `${p.id.toUpperCase()} ${p.title}`, onPick: () => ask(p.text, p) })) }} />;
 }
@@ -100,6 +108,7 @@ export default function App() {
   const [settings, setSettings] = useState({ door: 'all', ai_guard: 'on', account_number_action: 'block' });
   const [busy, setBusy] = useState(false);
   const [decisionBusy, setDecisionBusy] = useState(false);
+  const decisionInFlight = useRef(false);
   const [decisionError, setDecisionError] = useState('');
   const [restoreError, setRestoreError] = useState('');
   const [selected, setSelected] = useState(null);
@@ -109,6 +118,8 @@ export default function App() {
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const turnsRef = useRef(turns); turnsRef.current = turns;
+  const operations = useRef(new Set());
+  useEffect(() => () => operations.current.clear(), []);
   const retainedTurns = turns; // evaluate the kit's retention on the current, not previous-commit, turns
   const settingsRef = useRef(settings); settingsRef.current = settings;
   const mode = info?.source || null;
@@ -136,7 +147,8 @@ export default function App() {
   // Details' pinned TokensView discovers decoded {header, payload} objects in hops. Reuse only
   // those server-prepared safe fields; keep each token distinct even when first seen on one hop.
   const preparedTokens = activeRun && runEvidence.id === activeRun.id ? runEvidence.data?.tokens || [] : [];
-  const detailEvidenceHops = evidenceHops.map((hop) => {
+  const displayEvidence = reconcilePingAirActors(evidenceHops);
+  const detailEvidenceHops = displayEvidence.hops.map((hop) => {
     const tokens = preparedTokens.filter((token) => token.header && token.payload && token.seen?.[0]?.n === hop.n);
     return tokens.length ? { ...hop, response: { ...hop.response, preparedTokens: Object.fromEntries(tokens.map((token, index) => [`token${index + 1}`, { header: token.header, payload: token.payload }])) } } : hop;
   });
@@ -275,7 +287,10 @@ export default function App() {
     if (linkedTurn) setTurns((old) => old.map((turn) => turn.id === linkedTurn ? { ...turn, working: false, status: run.runWarning ? 'error' : 'done', text: run.runWarning ? `The chapter is incomplete: ${run.runWarning} Open Evidence to inspect the preserved earlier exchanges.` : run.text, outcome: run.decision?.outcome, governance: governanceOf(run.hops), steps: run.source === 'real' ? [] : run.hops } : turn));
   }
   async function decideC14(decision) {
-    if (decisionBusy || activeRun?.chapter !== 'c14' || !C14_ID.test(activeRun.id) || !activeRun.hold || activeRun.source !== 'mock') return;
+    if (busy || decisionInFlight.current || activeRun?.chapter !== 'c14' || !C14_ID.test(activeRun.id) || activeRun.hold?.status !== 'pending' || activeRun.source !== 'mock') return;
+    const operation = {};
+    decisionInFlight.current = operation;
+    operations.current.add(operation);
     const localGeneration = generation.current;
     const current = () => mounted.current && generation.current === localGeneration;
     setDecisionBusy(true); setDecisionError('');
@@ -286,10 +301,18 @@ export default function App() {
       if (!current()) return;
       if (error.run) acceptHitlRun(error.run);
       setDecisionError(error.reason || error.message);
-    } finally { if (current()) setDecisionBusy(false); }
+    } finally {
+      operations.current.delete(operation);
+      if (decisionInFlight.current === operation) decisionInFlight.current = false;
+      if (current()) setDecisionBusy(false);
+    }
   }
   async function retryC14(approvalId) {
-    if (decisionBusy || activeRun?.chapter !== 'c14' || !C14_ID.test(activeRun.id)) return;
+    const retryable = activeRun?.source === 'mock' ? activeRun.hold?.status === 'approved' && activeRun.hops.some((hop) => hop.kind === 'hitl-receipt' && hop.verdict === 'ok') : activeRun?.hold?.retryable === true;
+    if (busy || decisionInFlight.current || activeRun?.chapter !== 'c14' || !C14_ID.test(activeRun.id) || !retryable || approvalId !== activeRun.hold?.id) return;
+    const operation = {};
+    decisionInFlight.current = operation;
+    operations.current.add(operation);
     const localGeneration = generation.current;
     const current = () => mounted.current && generation.current === localGeneration;
     setDecisionBusy(true); setDecisionError('');
@@ -300,10 +323,17 @@ export default function App() {
       if (!current()) return;
       if (error.run) acceptHitlRun(error.run);
       setDecisionError(error.reason || error.message);
-    } finally { if (current()) setDecisionBusy(false); }
+    } finally {
+      operations.current.delete(operation);
+      if (decisionInFlight.current === operation) decisionInFlight.current = false;
+      if (current()) setDecisionBusy(false);
+    }
   }
+  // Approve returns the still-held run (hop 4), never its later retry fixture (hop 3).
+  // The explicit POST carrying approvalId is the only operation that consumes that grant.
+  const awaitingC14Retry = mode === 'mock' && activeRun?.chapter === 'c14' && activeRun.hold?.status === 'approved';
   async function ask(text, knownPrompt = null) {
-    if (busy || !modeKnown) return;
+    if (busy || decisionBusy || decisionInFlight.current || !modeKnown || awaitingC14Retry) return;
     const hit = knownPrompt || prompts.find((p) => p.text === String(text).trim());
     if (mode !== 'mock' && !info?.realByChapter?.find((c) => c.id === (hit?.id || currentChapter))?.realAvailable) {
       const c = info?.realByChapter?.find((item) => item.id === (hit?.id || currentChapter));
@@ -348,24 +378,33 @@ export default function App() {
     go?.();
   }, []);
   const auto = useAutoStory({ labId: LAB_ID, site: STORY_SITE, prompts, enabled: mode === 'mock', root: globalThis.document,
-    api: ConsoleStoryApi({ view: consoleView === 'details' ? 'details' : 'site', setView: changeConsoleView, onAsk: ask, busy: working, story: { answerHold: (approve) => { if (approve && activeRun?.source === 'mock' && activeRun?.hold?.status === 'pending') return decideC14('approve'); }, runHops: () => activeRun?.hops || [], held: activeRun?.hold?.status === 'pending' && !activeRun?.decisionResolved, mode, modeKnown } }) });
+    api: ConsoleStoryApi({ view: consoleView === 'details' ? 'details' : 'site', setView: changeConsoleView, onAsk: ask, busy: working, story: { answerHold: (approve) => { if (approve && activeRun?.source === 'mock' && activeRun?.hold?.status === 'pending') return decideC14('approve'); }, runHops: () => activeRun?.hops || [], held: activeRun?.hold?.status === 'pending' && !activeRun?.decisionResolved, holdApproved: activeRun?.hold?.status === 'denied' ? false : undefined, mode, modeKnown } }) });
   // Enter Details only after the hook has recorded its starting view. Its own steps and Exit own every later switch.
   useEffect(() => { if (auto.story) changeConsoleView('details'); }, [auto.story, changeConsoleView]);
-  // Both Console extra copies and Details' TopMenu delegate to useAutoStory's one
-  // controller. The controlled shared toggle publishes no second story:view event.
-  const consoleStoryToggle = mode === 'mock' && consoleView === 'console' ? <StoryToggle {...auto.demoStory} /> : null;
-  const submitDraft = () => { if (!String(draft).trim()) return; ask(draft); setDraft(''); };
+  // Both Console extra copies and Details' TopMenu expose useAutoStory's one controller.
+  // The lab slot projects that hook's value/onChange; a second useStoryView would diverge.
+  const consoleStoryToggle = mode === 'mock' && consoleView === 'console' ? <ControlledStoryToggle {...auto.demoStory} /> : null;
+  const submitDraft = () => {
+    if (!String(draft).trim()) return;
+    if (awaitingC14Retry) {
+      setTurns((old) => [...old, { id: newId(), you: draft, status: 'refused', text: 'Jordan Lee approved this action, but it has not run. Retry the approved action once before starting another prompt.' }]);
+      setDraft('');
+      return;
+    }
+    ask(draft); setDraft('');
+  };
   const visibleTurns = turns.map((t) => {
     const run = runs[turnRuns[t.id]];
     // Raw Real hops remain server evidence, never transcript props. Match the selected reveal
     // by hop number; another turn's safe steps remain intact while a newer run is selected.
     const preparedSteps = run?.source === 'real' && run.id === activeRunId
       ? live.shown.map((hop) => detailEvidenceHops.find((prepared) => prepared.n === hop.n)).filter(Boolean) : null;
-    return { ...t, working: t.working || (turnRuns[t.id] === activeRunId && live.playing), ...(run?.source === 'real' ? { steps: preparedSteps || [] } : {}), ...(turnRuns[t.id] === activeRunId && activeRun?.chapter === 'c14' && (activeRun.hold?.status || decisionError || activeRun.hold?.refusals?.length) ? { extra: <C14Approval run={activeRun} busy={decisionBusy} error={decisionError} onDecision={decideC14} onRetry={retryC14} /> } : {}) };
+    return { ...t, working: t.working || (turnRuns[t.id] === activeRunId && live.playing), ...(run?.source === 'real' ? { steps: preparedSteps || [] } : {}), ...(turnRuns[t.id] === activeRunId && activeRun?.chapter === 'c14' && (activeRun.hold?.status || decisionError || activeRun.hold?.refusals?.length) ? { extra: <C14Approval run={activeRun} busy={decisionBusy || busy || working} error={decisionError} onDecision={decideC14} onRetry={retryC14} /> } : {}) };
   });
   const startOver = () => {
     if (visibleTurns.some((t) => t.working)) return;
     restoringC14.current = false;
+    operations.current.clear(); decisionInFlight.current = false;
     generation.current += 1;
     setTurns([]); setRuns({}); setTurnRuns({}); setActiveRunId(null); setSelected(null); setDraft(''); setDecisionBusy(false); setDecisionError(''); setRestoreError('');
     try { sessionStorage.removeItem('ai-control.c14.run'); sessionStorage.removeItem('ai-control.c14.turns'); } catch { /* in-memory only */ }
@@ -373,6 +412,7 @@ export default function App() {
   const chooseMode = async (next) => {
     const previous = info;
     setModeError('');
+    operations.current.clear(); decisionInFlight.current = false;
     generation.current += 1;
     setInfo(null); setBusy(false); setTurns([]); setRuns({}); setTurnRuns({}); setActiveRunId(null); setSelected(null); setDraft(''); setDecisionBusy(false); setDecisionError(''); setRestoreError('');
     try { sessionStorage.removeItem('ai-control.c14.run'); sessionStorage.removeItem('ai-control.c14.turns'); } catch { /* in-memory only */ }
@@ -388,7 +428,7 @@ export default function App() {
   const detailEvidenceStatus = detailEvidenceError || detailEvidencePending ? <div className="notice" data-tone={detailEvidenceError ? 'warn' : undefined} role={detailEvidenceError ? 'alert' : 'status'} data-testid="details-evidence-status"><span className="notice__body">{detailEvidenceError ? <>Redacted evidence for Run {activeRun.id} could not be prepared: {detailEvidenceError} The run remains recorded; no token or hop values are shown. <button type="button" onClick={runEvidence.retry}>Retry evidence preparation</button></> : `Preparing redacted evidence for Run ${activeRun.id}. No token or hop values are shown until preparation completes.`}</span></div> : null;
   const unavailableDetailViews = Object.fromEntries(['sequence', 'reel', 'topology', 'tokens', 'flow'].map((view) => [view, detailEvidenceStatus]));
   // The shared control owns its preference; the adapter observes its public aria-pressed state on remount and activation.
-  const evidence = <div className="aic-evidence-host" ref={evidenceRef}><EvidenceColumn labId={LAB_ID} hops={detailEvidenceHops} shown={evidenceShown} selected={selected} onSelect={(n) => setSelected(n)} onCloseDetail={() => setSelected(null)} decision={busy ? null : activeRun?.decision} started={Boolean(activeRun)} working={working} JsonView={JsonPane} runKey={activeRunId || ''} onReplay={live.replay} onSkip={live.skip} saveTurns={turns.filter((t) => turnRuns[t.id] === activeRunId)} stale={!busy && turns.length > 0 && !activeRun ? 'empty' : false}
+  const evidence = <div className="aic-evidence-host" ref={evidenceRef}><EvidenceColumn labId={LAB_ID} graph={displayEvidence.graph} starterCast={displayEvidence.graph.nodes} hops={detailEvidenceHops} shown={evidenceShown} selected={selected} onSelect={(n) => setSelected(n)} onCloseDetail={() => setSelected(null)} decision={busy ? null : activeRun?.decision} started={Boolean(activeRun)} working={working} JsonView={JsonPane} runKey={activeRunId || ''} onReplay={live.replay} onSkip={live.skip} saveTurns={turns.filter((t) => turnRuns[t.id] === activeRunId)} stale={!busy && turns.length > 0 && !activeRun ? 'empty' : false}
     count={detailEvidenceError ? 'evidence unavailable' : detailEvidencePending ? 'preparing redacted evidence' : undefined} viewContent={detailEvidenceStatus ? unavailableDetailViews : {}}
     lead={<div className="aic-evidence-lead">{activeRun && <p><strong>{activeRun.title}</strong> · {activeRun.control} · <span data-testid="active-run-id">Run {activeRun.id}</span></p>}{activeRun?.goDeeper && <a href={activeRun.goDeeper} target="_blank" rel="noreferrer">Go deeper: {chapter?.sourceLab || 'source lab'} ↗</a>}</div>}><SharedRunRecord evidence={runEvidence} source={mode} enabled={runRecordOn} /></EvidenceColumn></div>;
   const agent = <Agent prompts={prompts} ask={ask} agent={{ initials: 'PA', name: 'Personal agent', actingFor: 'Alex Morgan' }} status={busy ? 'running' : activeRun?.decision?.outcome === 'DENY' ? 'refused' : 'ready'} now={nowOf(live)} turns={visibleTurns} live={live} scrollKey={turns.length}
@@ -397,7 +437,7 @@ export default function App() {
   const shellBar = { brand: { mark: 'PA', name: 'AI Control · PingAir', href: '#' }, mode: { value: mode || 'mock', onChange: chooseMode, realAvailable: info?.realAvailable === true, realHint }, demoStory: consoleView === 'details' && mode === 'mock' ? auto.demoStory : undefined, theme: { value: theme, onChange: setTheme }, fontSize: { value: fontSize, onChange: setFontSize }, onReset: () => window.confirm('Reset the lab? This clears the conversation and its shown evidence.'), version: `v${info?.version || '0.1.0'}` };
   return <>
     <ShellBar {...shellBar} extra={{ node: <>{consoleStoryToggle}{consoleShell.extra?.node}</>, sheet: <>{consoleStoryToggle}{consoleShell.extra?.sheet}</> }} />
-    <ConsoleViews externalHeader onViewChange={onConsoleViewChange} labId={LAB_ID} user={USER} prompts={prompts} usedPrompts={usedPrompts} busy={working || !modeKnown} onFill={setDraft} onAsk={ask} agent={agent} intro={CONSOLE_INTRO}
+    <ConsoleViews externalHeader onViewChange={onConsoleViewChange} labId={LAB_ID} user={USER} prompts={prompts} usedPrompts={usedPrompts} busy={working || !modeKnown} onFill={setDraft} onAsk={ask} agent={agent} graph={displayEvidence.graph} intro={CONSOLE_INTRO}
       shellBar={shellBar}
       layoutProps={{ onStartOver: startOver, denyHeld: async () => false, heldAt: 'the configured AI Control product', evidence }}
       details={(slot) => <main className="page aic-work" id="main"><h1 className="sr-only">One PingAir day: agent and evidence</h1>{slot}</main>}

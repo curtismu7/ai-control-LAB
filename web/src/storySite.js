@@ -18,6 +18,7 @@ export function ConsoleStoryApi({ view, setView, onAsk, story, busy }) {
     runHops: story?.runHops,
     busy,
     held: story?.held,
+    ...('holdApproved' in (story || {}) ? { holdApproved: story.holdApproved } : {}),
     mode: story?.mode,
     modeKnown: story?.modeKnown,
     open: () => {},
