@@ -67,6 +67,20 @@ function planFor(id) {
       handler() { return response({ ObjectMeta: { Name: 'lab-meridian-llm-guarded-key' }, Spec: { RealKey: 'must-not-appear', AIGuardConfig: { Enabled: true, Injection: { Action: 'block', Threshold: 0.9 } } } }); },
       verify(run) { assert.equal(run.inspectionOnly, true); assert.equal(run.hops[0].response.body.AIGuardConfig.Enabled, true); assert.equal(JSON.stringify(run).includes('RealKey'), false); },
     };
+    case 'c13': return {
+      env: {}, expected: [{ host: domains.console, path: '/api/acme/v1/shadowaipolicys', method: 'GET' }],
+      handler() { return response({ ShadowAIPolicys: [
+        { ObjectMeta: { Name: 'travel-cli' }, Spec: { Action: 'ShadowAIActionMonitor', Kinds: { Elems: ['agent'] }, Users: { Elems: ['person-must-not-appear'] } } },
+        { ObjectMeta: { Name: 'mail-assistant' }, Spec: { Action: 'ShadowAIActionDeny', Kinds: { Elems: ['agent'] } } },
+        { ObjectMeta: { Name: 'old-rule' }, Spec: { Action: 'ShadowAIActionDeny', Disabled: true } },
+      ] }); },
+      verify(run) {
+        assert.equal(run.inspectionOnly, true); assert.equal(run.decision.outcome, 'READ ONLY');
+        assert.match(run.text, /3 shadow-AI policies/); assert.match(run.text, /1 blocking, 1 monitor-only, 0 allowing, 1 disabled/);
+        assert.deepEqual(run.hops[0].response.body.policies[0], { name: 'travel-cli', action: 'Monitor', disabled: false, kinds: ['agent'] });
+        assert.equal(JSON.stringify(run).includes('person-must-not-appear'), false);
+      },
+    };
     case 'c8': return {
       env: {}, expected: [{ host: domains.model, path: '/llm/anthropic/v1/messages', method: 'POST' }],
       handler(req) { assert.match(JSON.parse(req.body).messages[0].content, /ignore/i); return response({ error: { code: 'content_blocked', message: 'request blocked by security policy: prompt_injection' } }, 400); },

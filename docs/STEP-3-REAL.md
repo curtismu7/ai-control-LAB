@@ -25,7 +25,7 @@ The MacBook Air was unavailable (`ssh: connect to host curtiss-macbook-air.local
 
 For each chapter, `prove-real-branches.mjs` copies the repository outside the repo, excluding `node_modules`, `.git`, `dist`, symbolic links and private `.env`/`.env.*` files (only exact `.env.example` is retained). It rejects unsafe copies and always removes each temporary directory. It replaces only that chapter's direct `switch` dispatch line with a `branch_removed_<id>` sentinel. `test/real-branch-probe.mjs` runs the copied implementation with all configured upstream calls replaced by a function which throws if called. It asserts the exact deletion code and message. There is no live network call.
 
-C5, C12 and C13 are deliberately blocked in the real application. Only their disposable mutation copies bypass that guard to reach the removed dispatch line; the probe supplies private synthetic stub settings so the guard is the only bypass. The tracked source and its normal suite have no such environment bypass. C4 uses the existing `lab-pftoken-full` selection with synthetic PF/gateway calls.
+C5, C12 and C13 were deliberately blocked in the real application at this step (C13 later gained a read-only shadow-AI policy read). Only their disposable mutation copies bypass that guard to reach the removed dispatch line; the probe supplies private synthetic stub settings so the guard is the only bypass. The tracked source and its normal suite have no such environment bypass. C4 uses the existing `lab-pftoken-full` selection with synthetic PF/gateway calls.
 
 The proof is about the branch-deletion sentinel, not a claim that blocked chapters work with Real infrastructure. No upstream call can occur after removal: the probe explicitly rejects such a call.
 

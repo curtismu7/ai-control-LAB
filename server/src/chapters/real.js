@@ -313,6 +313,19 @@ function validC14Error(response, id) {
 const validC14ApprovalId = (id) => typeof id === 'string' && /^[A-Za-z0-9_.:-]{1,64}$/.test(id);
 const validC14Expiry = (expiry) => expiry == null || (typeof expiry === 'string' && Number.isFinite(Date.parse(expiry)));
 
+// C13 reads the tenant's shadow-AI rules. Only name, action, on/off and kind leave this function:
+// the policy objects also carry people, keys and host names.
+async function runC13(chapter, prompt, settings, { env, fetchImpl, guard }) {
+  const url = `${take(env, 'PRIV_LOG_CONSOLE_URL').replace(/\/$/, '')}/api/${encodeURIComponent(take(env, 'PRIV_LOG_CONSOLE_TENANT'))}/v1/shadowaipolicys`;
+  const secrets = [take(env, 'PRIV_EXPLORER_API_KEY'), take(env, 'PRIV_EXPLORER_API_SECRET')];
+  const response = await call({ url, method: 'GET', headers: { 'x-api-key': secrets[0], 'x-api-secret': secrets[1], 'x-procyon-session-id': randomUUID() }, fetchImpl, guard, secrets });
+  const list = response.ok && Array.isArray(response.data?.ShadowAIPolicys) ? response.data.ShadowAIPolicys : null;
+  const policies = (list || []).map((item) => ({ name: String(item?.ObjectMeta?.Name || ''), action: String(item?.Spec?.Action || '').replace(/^ShadowAIAction/, '') || 'Unset', disabled: Boolean(item?.Spec?.Disabled), kinds: (item?.Spec?.Kinds?.Elems || []).filter((kind) => typeof kind === 'string') }));
+  const count = (...actions) => policies.filter((p) => !p.disabled && actions.includes(p.action)).length;
+  const text = list ? `The console returned ${policies.length} shadow-AI policies: ${count('Deny', 'Enforce')} blocking, ${count('Monitor')} monitor-only, ${count('Allow')} allowing, ${policies.filter((p) => p.disabled).length} disabled. Nothing was changed. These are rules, not a list of agents discovered on a laptop.` : 'The console refused the read or returned no recognizable policy list. No policy state is claimed.';
+  const data = { ...response, data: list ? { policies } : { note: 'No policy list was returned.' } };
+  return result(chapter, text, [hop(1, 'audit-policy', 'Read the tenant’s shadow-AI policies', 'lab', 'privilege', data, list ? 'ok' : response.ok ? 'info' : 'deny', text)], { outcome: list ? 'READ ONLY' : 'UNREADABLE', text }, { inspectionOnly: true });
+}
 async function runC14(chapter, prompt, settings, { env, fetchImpl, guard }) {
   if (prompt !== chapter.prompt.text) throw err('C14 requires its exact configured SearchIndexTool prompt.', 'bad_prompt', 400);
   const approvalId = settings.approvalId;
@@ -386,7 +399,8 @@ export async function realChapter(id, prompt, settings = {}, { env = process.env
     case 'c2': return runC2(chapter, prompt, settings, ctx);
     case 'c3': return runC3(chapter, prompt, settings, ctx);
     case 'c4': return runC4(chapter, prompt, settings, ctx);
-    case 'c5': case 'c12': case 'c13': throw err(`BLOCKED: ${definition(id).blocked || 'owner, Real needs a source-backed operation'}.`, 'live_not_configured', 503);
+    case 'c13': return runC13(chapter, prompt, settings, ctx);
+    case 'c5': case 'c12': throw err(`BLOCKED: ${definition(id).blocked || 'owner, Real needs a source-backed operation'}.`, 'live_not_configured', 503);
     case 'c6': return runC6(chapter, prompt, settings, ctx);
     case 'c7': return runC7(chapter, prompt, settings, ctx);
     case 'c8': return runC8(chapter, prompt, settings, ctx);
