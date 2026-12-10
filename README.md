@@ -61,7 +61,7 @@ Story is generated from the lab's data and works only after `/api/info` confirms
 | C13 Personal Agents | personal-agents | Owner-defined read-only discovered-agent inventory |
 | C14 Slack HITL | ai-policies | Existing `opensearch-hitl2`, `lab-opensearch-hitl-key` and `lab-opensearch-hitl-hold`; no tenant changes or Slack posting |
 
-The exact setting names are in `.env.example`. The Console UI sends only the chapter's own settings (`door` for C1, `ai_guard` for C6, `account_number_action` for C7, otherwise `{}`). C14 sends `approvalId` only on its explicit retry; Mock local decisions are terminal, and Real decisions occur only in Privilege. Privilege Slack delivery remains **UNVERIFIED (retest outcome C)**; the lab never posts to Slack. Owner-created `lab-aicontrol-key`, `lab-aicontrol-full-permit`, `lab-aicontrol-limited-permit` and `lab-aicontrol-key-grant` dependencies are not verified by this build.
+The exact setting names are in `.env.example`. In Docker, for a console served by the desktop app on this Mac, set `PRIV_CONSOLE_HOST` to the host name in `PRIV_LOG_CONSOLE_URL` and `PRIV_CONSOLE_CA_FILE` to a PEM file with the tenant's TenantRoot certificate, and keep the desktop app signed in. The Console UI sends only the chapter's own settings (`door` for C1, `ai_guard` for C6, `account_number_action` for C7, otherwise `{}`). C14 sends `approvalId` only on its explicit retry; Mock local decisions are terminal, and Real decisions occur only in Privilege. Privilege Slack delivery remains **UNVERIFIED (retest outcome C)**; the lab never posts to Slack. Owner-created `lab-aicontrol-key`, `lab-aicontrol-full-permit`, `lab-aicontrol-limited-permit` and `lab-aicontrol-key-grant` dependencies are not verified by this build.
 
 ## Real safety
 
