@@ -58,14 +58,14 @@ Story is generated from the lab's data and works only after `/api/info` confirms
 | C10 Semantic cache | privilege-semantic-cache | `lab-semantic-cache-llm-key` |
 | C11 Sidecar | ai-guard-sidecar | `lab-polaris-llm-key`; localhost bridge/9193 evidence remains UNVERIFIED |
 | C12 Self-hosted | agent-privilege-guide | Owner-defined read-only gateway inventory and locality evidence |
-| C13 Personal Agents | personal-agents | Owner-defined read-only discovered-agent inventory |
+| C13 Personal Agents | personal-agents | Read-only list of the tenant’s shadow-AI policies (rules, not a list of agents discovered on a laptop) |
 | C14 Slack HITL | ai-policies | Existing `opensearch-hitl2`, `lab-opensearch-hitl-key` and `lab-opensearch-hitl-hold`; no tenant changes or Slack posting |
 
 The exact setting names are in `.env.example`. In Docker, for a console served by the desktop app on this Mac, set `PRIV_CONSOLE_HOST` to the host name in `PRIV_LOG_CONSOLE_URL` and `PRIV_CONSOLE_CA_FILE` to a PEM file with the tenant's TenantRoot certificate, and keep the desktop app signed in. The Console UI sends only the chapter's own settings (`door` for C1, `ai_guard` for C6, `account_number_action` for C7, otherwise `{}`). C14 sends `approvalId` only on its explicit retry; Mock local decisions are terminal, and Real decisions occur only in Privilege. Privilege Slack delivery remains **UNVERIFIED (retest outcome C)**; the lab never posts to Slack. Owner-created `lab-aicontrol-key`, `lab-aicontrol-full-permit`, `lab-aicontrol-limited-permit` and `lab-aicontrol-key-grant` dependencies are not verified by this build.
 
 ## Real safety
 
-Real never falls back to Mock. Each chapter reads only its named settings, uses a short timeout, redacts tokens and secrets, and returns a live refusal without another attempt. C5, C12 and C13 record missing owner operations. This build tests all Real branches against local HTTP stubs only. Live verification is owner-only and must include `gw-policy-check.sh` for `lab-aicontrol-full`, `lab-aicontrol-limited`, `lab-aicontrol-blocked` and `lab-pftoken-full`.
+Real never falls back to Mock. Each chapter reads only its named settings, uses a short timeout, redacts tokens and secrets, and returns a live refusal without another attempt. C5 and C12 record missing owner operations. This build tests all Real branches against local HTTP stubs only. Live verification is owner-only and must include `gw-policy-check.sh` for `lab-aicontrol-full`, `lab-aicontrol-limited`, `lab-aicontrol-blocked` and `lab-pftoken-full`.
 
 See `docs/VENDORED-SOURCES.md` for exact kit provenance and `docs/STEP-3-REAL.md` for the 37 stubbed Real tests and the 14 branch-removal proofs. `shared/recordings` and B7 are PARKED and not included. The local build is not done: the owner must run the fourteen live checks, verify gateway policies and either resolve or waive the named C5, C6-off, C11, C12 and C13 dependencies. C4's PF token audience and tools/list 200 were separately observed by the owner; local verification remains stub-only.
 
