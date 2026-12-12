@@ -17,6 +17,14 @@ const init = (body) => json({ jsonrpc: '2.0', id: body.id, result: { protocolVer
 const held = (body) => json({ jsonrpc: '2.0', id: body.id, error: { code: -32600, message: 'A human must approve this action.', data: { status: 'pending_approval', instruction_id: 'ins_real_held', expires_at: '2026-12-07T14:10:00.000Z', reason: 'Human approval is needed for this indexed operation.', policy_ids: ['lab-opensearch-hitl-hold:1'] } } }, 403);
 const served = (body) => json({ jsonrpc: '2.0', id: body.id, result: { content: [{ type: 'text', text: 'Indexed ZRH-204; synthetic stub answer.' }] } });
 
+test('Real C14 accepts an initialize reply whose serverInfo.version is an empty string (the live opensearch-hitl2 server sends one)', async () => {
+  const initEmptyVersion = (body) => json({ jsonrpc: '2.0', id: body.id, result: { protocolVersion: '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'opensearch-mcp-server', version: '' } } }, 200, { 'mcp-session-id': 'private-session' });
+  const { calls, fetchImpl } = recorder((req) => req.body.method === 'initialize' ? initEmptyVersion(req.body) : req.body.method === 'notifications/initialized' ? new Response(null, { status: 204 }) : held(req.body));
+  const run = await realChapter('c14', CHAPTER_PROMPTS.c14, {}, { env, fetchImpl });
+  assert.deepEqual(calls.map((call) => call.body.method), ['initialize', 'notifications/initialized', 'tools/call']);
+  assert.equal(run.decision.outcome, 'HOLD');
+});
+
 test('Real C14 uses the existing OpenSearch door/tool/key and turns an observed pending_approval into a truthful hold', async () => {
   const { calls, fetchImpl } = recorder((req) => req.body.method === 'initialize' ? init(req.body) : req.body.method === 'notifications/initialized' ? new Response(null, { status: 204 }) : held(req.body));
   const run = await realChapter('c14', CHAPTER_PROMPTS.c14, {}, { env, fetchImpl });
