@@ -313,6 +313,37 @@ function validC14Error(response, id) {
 const validC14ApprovalId = (id) => typeof id === 'string' && /^[A-Za-z0-9_.:-]{1,64}$/.test(id);
 const validC14Expiry = (expiry) => expiry == null || (typeof expiry === 'string' && Number.isFinite(Date.parse(expiry)));
 
+// C5 shows the purpose gate on lab-banking-full: lab-banking-purpose-key declares a read-only banking purpose,
+// and an Active Cedar policy refuses any call outside it. This is a declared purpose, not an intent signal.
+const PURPOSE_DOOR = 'lab-banking-full';
+const IN_PURPOSE_TOOL = 'get_portfolio_summary';
+const OUT_OF_PURPOSE_TOOL = 'sensitive_payroll_details';
+async function runC5(chapter, prompt, settings, { env, fetchImpl, guard }) {
+  const key = take(env, 'C5_PURPOSE_KEY');
+  const url = `${take(env, 'PGC_GW_URL').replace(/\/$/, '')}/${PURPOSE_DOOR}/mcp`;
+  const hops = [];
+  let liveSession = null;
+  async function mcp(method, params, id) {
+    const wireHeaders = liveSession ? { 'Mcp-Session-Id': liveSession, 'MCP-Protocol-Version': '2025-06-18' } : {};
+    const response = await call({ url, body: { jsonrpc: '2.0', ...(id === undefined ? {} : { id }), method, params }, key, headers: wireHeaders, fetchImpl, guard, secrets: [key, liveSession], retainCredentials: true });
+    liveSession = response.private?.sessionId || liveSession;
+    return response;
+  }
+  const init = await mcp('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'ai-control-lab', version: '0.1.0' } }, 1);
+  hops.push(hop(1, 'agent-key-check', 'Open the banking door with the key that declares a read-only purpose', 'agent', 'gateway', init, assertMcpResponse(init) ? 'ok' : 'deny'));
+  if (!assertMcpResponse(init)) return result(chapter, 'The door did not accept the purpose key, so no tool was called. No purpose decision is claimed.', hops, { outcome: 'UNREADABLE', text: 'The key was not accepted.' });
+  await mcp('notifications/initialized', {});
+  const inside = await mcp('tools/call', { name: IN_PURPOSE_TOOL, arguments: {} }, 2);
+  const insideServed = assertMcpResponse(inside);
+  hops.push(hop(2, 'tool-dispatched', `Call ${IN_PURPOSE_TOOL}, inside the declared purpose`, 'gateway', 'mcp', inside, insideServed ? 'ok' : 'info', insideServed ? 'The tool answered with an MCP result.' : 'The response is recorded without a permit claim.'));
+  const outside = await mcp('tools/call', { name: OUT_OF_PURPOSE_TOOL, arguments: {} }, 3);
+  const refused = policyRefusal(outside.data, outside.status);
+  const outsideServed = assertMcpResponse(outside);
+  hops.push(hop(3, refused ? 'policy-refusal' : 'tool-dispatched', `Call ${OUT_OF_PURPOSE_TOOL}, outside the declared purpose`, 'gateway', 'mcp', outside, refused ? 'deny' : outsideServed ? 'ok' : 'info', refused ? 'The actual JSON-RPC error says the call is outside the key’s declared purpose.' : outsideServed ? 'The tool answered: the purpose gate did not refuse this call.' : 'The response is recorded without a purpose decision.'));
+  const outcome = refused && insideServed ? 'MIXED' : refused ? 'DENY' : outsideServed ? 'PERMIT' : 'UNREADABLE';
+  const text = refused ? `${IN_PURPOSE_TOOL} was served and ${OUT_OF_PURPOSE_TOOL} was refused as outside the key’s declared purpose. This is a declared purpose enforced by policy, not an intent signal.` : outsideServed ? `${OUT_OF_PURPOSE_TOOL} was served. The purpose gate did not refuse it.` : 'Neither a purpose refusal nor a served answer was observed. No decision is claimed.';
+  return result(chapter, text, hops, { outcome, text });
+}
 // C13 reads the tenant's shadow-AI rules. Only name, action, on/off and kind leave this function:
 // the policy objects also carry people, keys and host names.
 async function runC13(chapter, prompt, settings, { env, fetchImpl, guard }) {
@@ -399,8 +430,9 @@ export async function realChapter(id, prompt, settings = {}, { env = process.env
     case 'c2': return runC2(chapter, prompt, settings, ctx);
     case 'c3': return runC3(chapter, prompt, settings, ctx);
     case 'c4': return runC4(chapter, prompt, settings, ctx);
+    case 'c5': return runC5(chapter, prompt, settings, ctx);
     case 'c13': return runC13(chapter, prompt, settings, ctx);
-    case 'c5': case 'c12': throw err(`BLOCKED: ${definition(id).blocked || 'owner, Real needs a source-backed operation'}.`, 'live_not_configured', 503);
+    case 'c12': throw err(`BLOCKED: ${definition(id).blocked || 'owner, Real needs a source-backed operation'}.`, 'live_not_configured', 503);
     case 'c6': return runC6(chapter, prompt, settings, ctx);
     case 'c7': return runC7(chapter, prompt, settings, ctx);
     case 'c8': return runC8(chapter, prompt, settings, ctx);
