@@ -6,7 +6,7 @@ const id = process.env.AIC_BRANCH_PROBE;
 if (!DEFINITIONS.some((chapter) => chapter.id === id)) throw new Error('AIC_BRANCH_PROBE must name C1-C14.');
 const domains = { gateway: 'gateway.control.test', pf: 'pf.identity.test', a2a: 'a2a.control.test', model: 'models.control.test', console: 'console.control.test' };
 const env = {
-  PGC_GW_URL: `https://${domains.gateway}`,
+  PGC_GW_URL: `https://${domains.gateway}`, C5_PURPOSE_KEY: 'purpose-secret',
   PGC_GW_KEY_LAB_AICONTROL_FULL: 'full-secret', PGC_GW_KEY_LAB_AICONTROL_LIMITED: 'limited-secret', PGC_GW_KEY_LAB_AICONTROL_BLOCKED: 'blocked-secret',
   PF_ISSUER: `https://${domains.pf}/issuer`, PF_CLIENT_ID: 'cedar-client', PF_CLIENT_SECRET: 'cedar-secret', PF_SCOPE: 'read', DOOR_URL: `https://${domains.gateway}/lab-pftoken-full/mcp`,
   AWS_AGENT_A2A_URL: `https://${domains.a2a}/aws-agent-zurich/a2a`, MAIN_AGENT_KEY: 'a2a-secret',

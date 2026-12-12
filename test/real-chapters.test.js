@@ -67,6 +67,11 @@ function planFor(id) {
       handler() { return response({ ObjectMeta: { Name: 'lab-meridian-llm-guarded-key' }, Spec: { RealKey: 'must-not-appear', AIGuardConfig: { Enabled: true, Injection: { Action: 'block', Threshold: 0.9 } } } }); },
       verify(run) { assert.equal(run.inspectionOnly, true); assert.equal(run.hops[0].response.body.AIGuardConfig.Enabled, true); assert.equal(JSON.stringify(run).includes('RealKey'), false); },
     };
+    case 'c5': return {
+      env: { C5_PURPOSE_KEY: 'purpose-secret' }, expected: [{ host: domains.gateway, path: '/lab-banking-full/mcp', method: 'POST' }, { host: domains.gateway, path: '/lab-banking-full/mcp', method: 'POST' }, { host: domains.gateway, path: '/lab-banking-full/mcp', method: 'POST' }, { host: domains.gateway, path: '/lab-banking-full/mcp', method: 'POST' }],
+      handler(req) { const body = JSON.parse(req.body); if (body.method === 'initialize') return response({ jsonrpc: '2.0', id: body.id, result: { protocolVersion: '2025-06-18' } }, 200, { 'mcp-session-id': 'server-side-session' }); if (body.method === 'notifications/initialized') return response(null, 204); if (body.params.name === 'sensitive_payroll_details') return response({ jsonrpc: '2.0', error: { code: -32600, message: 'action denied by policy: call is outside the agent key\'s declared purpose' } }, 400); return response({ jsonrpc: '2.0', id: body.id, result: { content: [{ type: 'text', text: '{"totalValue":1}' }] } }); },
+      verify(run) { assert.equal(run.decision.outcome, 'MIXED'); assert.equal(run.hops[2].kind, 'policy-refusal'); assert.equal(run.hops[1].kind, 'tool-dispatched'); assert.match(run.text, /not an intent signal/); },
+    };
     case 'c13': return {
       env: {}, expected: [{ host: domains.console, path: '/api/acme/v1/shadowaipolicys', method: 'GET' }],
       handler() { return response({ ShadowAIPolicys: [
@@ -256,4 +261,10 @@ test('console reads name the key and never put its value in the URL; C7 shows wh
   }
   assert.deepEqual(seen[0].Detectors, { injection: true, pii: false });
   assert.equal(JSON.stringify(seen).includes('inspect'), false);
+});
+test('C5 never claims a purpose refusal when the out-of-purpose tool is served', async () => {
+  const plan = planFor('c5');
+  const { fetchImpl } = recorder((req) => { const body = JSON.parse(req.body); return body.params?.name === 'sensitive_payroll_details' ? response({ jsonrpc: '2.0', id: body.id, result: { content: [{ type: 'text', text: 'rows' }] } }) : plan.handler(req); });
+  const run = await realChapter('c5', '', {}, { env: { ...baseEnv, ...plan.env }, fetchImpl });
+  assert.equal(run.decision.outcome, 'PERMIT'); assert.equal(run.hops.some((hop) => hop.kind === 'policy-refusal'), false); assert.match(run.text, /did not refuse/);
 });

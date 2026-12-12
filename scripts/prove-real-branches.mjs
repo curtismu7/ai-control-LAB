@@ -48,7 +48,7 @@ export async function withDisposableLabCopy(root, id, operation, remove = (dir) 
 async function proveRealBranches() {
   const root = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
   const branches = [...Array(14)].map((_, i) => `c${i + 1}`);
-  const blocked = ['c5', 'c12', 'c13'];
+  const blocked = ['c12'];
   const report = [];
   for (const id of branches) {
     await withDisposableLabCopy(root, id, async (dir) => {
